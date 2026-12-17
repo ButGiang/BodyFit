@@ -1,0 +1,158 @@
+import pandas as pd
+import streamlit as st
+
+from core import state
+from core.body import body_shape, estimate_missing
+from core.config import CATEGORIES, CHART_TYPE_LABEL, RESULT_LABEL, STYLES, ZONE_LABEL, default_style
+from core.color_ui import color_chip, color_select, set_color, swatch
+from core.colors import dominant_colors, info
+from core.fit import size_order
+from core.style import card, card_title, empty_state, esc, fmt, page_header, render
+from core.ui import result_view
+
+page_header("Tủ đồ", "Những món đã kiểm tra. Ghi phản hồi sau khi mặc để lần sau gợi ý chuẩn hơn.")
+
+items = state.items()
+if items.empty:
+    with card("empty"):
+        empty_state("Tủ đồ đang trống", "Kiểm tra một món ở trang Kiểm tra đồ rồi bấm Lưu vào tủ đồ.",
+                    "shirt")
+        _, c, _ = st.columns([1.4, 1, 1.4])
+        with c:
+            st.page_link("views/kiem_tra.py", label="Kiểm tra đồ", icon=":material/checkroom:")
+    st.stop()
+
+ss = st.session_state
+cats = st.pills("Lọc theo loại", list(CATEGORIES), selection_mode="multi",
+                format_func=lambda k: CATEGORIES[k]["label"])
+view = items[items["category"].isin(cats)] if cats else items
+if view.empty:
+    st.info("Không có món nào thuộc loại đã chọn.")
+    st.stop()
+
+if ss.get("tu_sel") not in set(view["id"].astype(int)):
+    ss["tu_sel"] = int(view["id"].iloc[0])
+sel = ss["tu_sel"]
+
+FB_VN = {"chat": "chật", "vua": "vừa", "rong": "rộng"}
+cols = st.columns(3, gap="medium")
+for i, r in enumerate(view.itertuples()):
+    with cols[i % 3]:
+        with card(f"item_{r.id}"):
+            fb = "" if pd.isna(r.feedback) else str(r.feedback)
+            for k, v in FB_VN.items():
+                fb = fb.replace(k, v)
+            dots = "".join(swatch(c, 14) for c in (r.color1, r.color2) if isinstance(c, str) and c)
+            dots = f'<span class="bf-dots">{dots}</span>' if dots else ""
+            render(f"""<span class="bf-tag cat">{esc(CATEGORIES[r.category]['label'])}</span>{dots}
+                       <div class="bf-item-name">{esc(r.name or 'Không tên')}</div>
+                       <div class="bf-item-meta">{esc(r.brand or 'Chưa ghi hãng')} · lưu {esc(r.created_at)}<br>
+                       Phản hồi: {esc(fb or 'chưa có')}</div>""")
+            if st.button("Đang xem" if r.id == sel else "Xem chi tiết", key=f"open_{r.id}",
+                         type="primary" if r.id == sel else "secondary", icon=":material/visibility:"):
+                ss["tu_sel"] = int(r.id)
+                st.rerun()
+
+it = state.item(sel)
+chart = state.chart(sel)
+hw = state.hw(sel)
+order = size_order(chart, hw)
+st.write("")
+
+with card("detail"):
+    meta = [CATEGORIES[it["category"]]["label"], CHART_TYPE_LABEL[it["chart_type"]]]
+    grp_styles = STYLES.get(CATEGORIES[it["category"]]["group"], {})
+    style = it.get("style") or default_style(it["category"])
+    if style in grp_styles:
+        meta.append(grp_styles[style]["label"])
+    if it["stretch"]:
+        meta.append("vải co giãn")
+    card_title(" · ".join(x for x in (it["brand"], it["name"]) if x) or "Món đồ", " · ".join(meta))
+    if it.get("color1"):
+        render('<div class="bf-pal">' + "".join(color_chip(c) for c in (it["color1"], it.get("color2")) if c)
+               + "</div>")
+    if it["url"]:
+        st.link_button("Mở link sản phẩm", it["url"], icon=":material/open_in_new:")
+
+    left, right = st.columns([1.3, 1], gap="large")
+    with left:
+        body = state.latest_body()
+        weight = state.latest_weight()
+        if body or weight:
+            zones_cat = CATEGORIES[it["category"]]["ease"]
+            full, est = estimate_missing(body, weight)
+            est = {z: v for z, v in est.items() if z in zones_cat}
+            full = {z: v for z, v in full.items() if z in body or z in est or z == "height"}
+            off, n = state.brand_offset(it["brand"] or "", it["category"])
+            result_view(full, chart, it["category"], it["chart_type"], bool(it["stretch"]), off, n,
+                        key=f"tu_{sel}", hw=hw, weight=weight, estimated=frozenset(est),
+                        shape=body_shape(body), style=style)
+    with right:
+        zones = [z for z in CATEGORIES[it["category"]]["ease"] if any(z in v for v in chart.values())]
+        if chart:
+            render('<div class="bf-group">Bảng size đã lưu (cm)</div>')
+            st.dataframe(pd.DataFrame([{"Size": s, **{ZONE_LABEL[z]: v.get(z) for z in zones}}
+                                       for s, v in chart.items()]), hide_index=True)
+        if hw:
+            render('<div class="bf-group">Theo chiều cao & cân nặng</div>')
+            rng = lambda r, m: f"{fmt(r[m][0])} – {fmt(r[m][1])}" if m in r else "—"
+            st.dataframe(pd.DataFrame([{"Size": s, "Chiều cao (cm)": rng(r, "height"),
+                                        "Cân nặng (kg)": rng(r, "weight")} for s, r in hw.items()]),
+                         hide_index=True)
+
+        # ---------- Màu sắc ----------
+        render('<div class="bf-group">Màu sắc</div>')
+        kc1, kc2 = f"tu_c1_{sel}", f"tu_c2_{sel}"
+        pend = ss.pop(f"tu_cpend_{sel}", None)       # màu lấy từ ảnh, áp trước khi tạo ô chọn
+        if pend:
+            set_color(pend[0], pend[1])
+        c1 = color_select("Màu chính", kc1, default=it.get("color1"), allow_none=True)
+        c2 = color_select("Màu phụ (viền, đế, cổ áo…)", kc2, default=it.get("color2"), allow_none=True)
+        with st.expander("Lấy màu từ ảnh sản phẩm", icon=":material/colorize:"):
+            up = st.file_uploader("Ảnh sản phẩm", type=["png", "jpg", "jpeg", "webp"], key=f"tu_img_{sel}",
+                                  label_visibility="collapsed")
+            if up is not None:
+                st.image(up, width=180)
+                try:
+                    found = dominant_colors(up.getvalue(), 3)
+                except Exception as e:
+                    found = []
+                    st.error(f"Không đọc được ảnh: {e}")
+                for j, d in enumerate(found):
+                    a, b, cc = st.columns([3, 1.2, 1.2], vertical_alignment="center")
+                    a.markdown(color_chip(d["hex"], f'<b>{d["share"] * 100:.0f}%</b>'), unsafe_allow_html=True)
+                    if b.button("Màu chính", key=f"tu_pick1_{sel}_{j}"):
+                        ss[f"tu_cpend_{sel}"] = (kc1, d["hex"])
+                        st.rerun()
+                    if cc.button("Màu phụ", key=f"tu_pick2_{sel}_{j}"):
+                        ss[f"tu_cpend_{sel}"] = (kc2, d["hex"])
+                        st.rerun()
+                st.caption("App bỏ qua màu nền ở viền ảnh. Ảnh chụp sản phẩm trên nền trơn cho kết quả tốt nhất.")
+        if (c1 or None) != (it.get("color1") or None) or (c2 or None) != (it.get("color2") or None):
+            if st.button("Lưu màu", type="primary", key=f"tu_savec_{sel}", icon=":material/palette:"):
+                state.set_item_colors(sel, c1, c2 if c1 else None)
+                st.toast("Đã lưu màu")
+                st.rerun()
+
+        render('<div class="bf-group">Phản hồi sau khi mặc</div>')
+        with st.form(f"fb_{sel}", clear_on_submit=True):
+            size = st.selectbox("Size đã mua", order)
+            result = st.radio("Thực tế mặc", ["chat", "vua", "rong"], index=1, horizontal=True,
+                              format_func=RESULT_LABEL.get)
+            note = st.text_input("Ghi chú", placeholder="vd: vai hơi chật, dài tay vừa")
+            if st.form_submit_button("Lưu phản hồi", type="primary"):
+                state.add_feedback(sel, size, result, note)
+                st.rerun()
+
+        fb = state.feedback(sel)
+        if not fb.empty:
+            st.dataframe(fb.assign(result=fb["result"].map(RESULT_LABEL)).rename(columns={
+                "created_at": "Ngày", "size": "Size", "result": "Kết quả", "note": "Ghi chú"})
+                .drop(columns="id"), hide_index=True)
+
+        with st.expander("Xoá món này"):
+            sure = st.checkbox("Tôi chắc chắn muốn xoá", key=f"sure_{sel}")
+            if st.button("Xoá", disabled=not sure, key=f"del_{sel}", icon=":material/delete:"):
+                state.delete_item(sel)
+                ss.pop("tu_sel", None)
+                st.rerun()

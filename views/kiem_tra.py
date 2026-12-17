@@ -1,0 +1,189 @@
+import pandas as pd
+import streamlit as st
+
+from core import state
+from core.body import body_shape, estimate_missing
+from core.config import (CATEGORIES, CHART_TYPE_LABEL, DEFAULT_CLOTHES_SIZES, DEFAULT_SIZES,
+                         GROUP_LABEL, SHOE_CATS, STYLES, ZONE_KIND, ZONE_LABEL, default_style,
+                         styles_for)
+from core.color_ui import color_select
+from core.fit import df_to_chart, df_to_hw, rows_to_wide
+from core.style import card, fmt, page_header, step
+from core.ui import result_view
+
+page_header("Kiểm tra đồ", "Nhập hoặc scan bảng size, BodyFit cho biết size nào vừa với bạn nhất.")
+
+body = state.latest_body()
+weight = state.latest_weight()
+if not body and not weight:
+    st.warning("Bạn chưa có số đo cơ thể. Hãy nhập ở trang Số đo trước.")
+    st.page_link("views/so_do.py", label="Đi tới Số đo", icon=":material/straighten:")
+    st.stop()
+
+ss = st.session_state
+HW_COLS = ["size", "h_min", "h_max", "w_min", "w_max"]
+
+# ---------- Bước 1: món đồ ----------
+with card("step1"):
+    step(1, "Món đồ", "Chọn loại đồ và ghi hãng để app tự hiệu chỉnh theo phản hồi trước đây.")
+    grp = st.segmented_control("Nhóm", list(GROUP_LABEL), default="top", key="kt_grp",
+                               format_func=GROUP_LABEL.get) or "top"
+    cats = [k for k, v in CATEGORIES.items() if v["group"] == grp]
+    cat = st.pills("Loại đồ", cats, default=cats[0], key=f"kt_cat_{grp}",
+                   format_func=lambda k: CATEGORIES[k]["label"]) or cats[0]
+    zones = list(CATEGORIES[cat]["ease"])
+    K = lambda name: f"{name}_{cat}"         # key widget riêng cho từng loại đồ
+    sizes0 = DEFAULT_SIZES.get(cat, DEFAULT_CLOTHES_SIZES)
+
+    ss.setdefault(K("df"), pd.DataFrame({"size": sizes0, **{z: pd.Series([float("nan")] * len(sizes0))
+                                                            for z in zones}}))
+    ss.setdefault(K("hwdf"), pd.DataFrame({"size": sizes0, **{c: pd.Series([float("nan")] * len(sizes0))
+                                                              for c in HW_COLS[1:]}}))
+    ss.setdefault(K("ver"), 0)
+    ss.setdefault(K("type"), "body" if cat in SHOE_CATS else "garment")
+
+    # Áp kết quả scan TRƯỚC khi tạo widget (Streamlit không cho sửa state của widget đã tạo)
+    pending = ss.pop(K("pending"), None)
+    if pending:
+        ss[K("unit")] = pending["unit"]
+        ss[K("flat")] = pending["flat"]
+        ss[K("type")] = pending["chart_type"]
+        if pending["brand"] and not ss.get(K("brand")):
+            ss[K("brand")] = pending["brand"]
+        if pending.get("fit") in styles_for(cat):
+            ss[K("style")] = pending["fit"]
+
+    c1, c2 = st.columns(2)
+    brand = c1.text_input("Hãng", key=K("brand"), placeholder="vd: Uniqlo, Nike…")
+    name = c2.text_input("Tên sản phẩm", key=K("name"), placeholder="vd: Áo thun cotton")
+    url = st.text_input("Link sản phẩm (tuỳ chọn)", key=K("url"), placeholder="https://…")
+
+    style = None
+    options = styles_for(cat)
+    if options:
+        ss.setdefault(K("style"), default_style(cat))
+        sty_grp = STYLES[CATEGORIES[cat]["group"]]
+        style = st.selectbox("Kiểu dáng (theo mô tả của shop)", options, key=K("style"),
+                             format_func=lambda s: sty_grp[s]["label"],
+                             help="Kiểu dáng thay đổi khoảng độ dư được coi là vừa. Ví dụ áo oversize "
+                                  "rộng hơn người 18–32 cm ở ngực vẫn là đúng dáng.")
+        st.caption(sty_grp[style]["desc"])
+
+    with st.expander("Màu sắc (để phối đồ)", icon=":material/palette:"):
+        color1 = color_select("Màu chính", K("c1"), allow_none=True)
+        color2 = color_select("Màu phụ (viền, đế, cổ áo…)", K("c2"), allow_none=True) if color1 else None
+        st.caption("Màu được lưu cùng món đồ khi bấm Lưu vào tủ đồ. Có thể gắn hoặc sửa sau ở trang Tủ đồ, "
+                   "kể cả lấy màu từ ảnh.")
+
+    use_est = st.toggle("Ước lượng các vùng chưa đo từ tỉ lệ cơ thể", value=True, key="kt_est",
+                        help="Dựa trên chiều cao, cân nặng và các vùng đã đo (tỉ lệ nam giới). "
+                             "Vùng ước lượng chỉ tính nửa trọng số khi chấm điểm.")
+    full, est = estimate_missing(body, weight) if use_est else (dict(body), {})
+    est = {z: v for z, v in est.items() if z in zones}
+    full = {z: v for z, v in full.items() if z in body or z in est or z == "height"}
+    if est:
+        st.caption("Ước lượng: " + " · ".join(f"{ZONE_LABEL[z]} ≈ {fmt(v)} cm" for z, v in est.items())
+                   + ". Đo thật sẽ chính xác hơn.")
+    missing = [ZONE_LABEL[z] for z in zones if not full.get(z)]
+    if missing:
+        st.caption("Chưa có số đo: " + ", ".join(missing) + ". Các vùng này sẽ được bỏ qua.")
+
+st.write("")
+
+# ---------- Bước 2: bảng size ----------
+with card("step2"):
+    step(2, "Bảng size", "Nhập tay hoặc chụp ảnh bảng size để AI đọc. Có thể sửa lại sau khi scan.")
+
+    with st.expander("Scan bảng size từ ảnh bằng AI", icon=":material/photo_camera:"):
+        key_ok = bool(state.api_key())
+        if not key_ok:
+            st.warning("Chưa có khoá Gemini. Xem hướng dẫn ở trang **Dữ liệu & cài đặt**.")
+        src = st.segmented_control("Nguồn ảnh", ["upload", "camera"], default="upload", key=K("src"),
+                                   format_func={"upload": "Tải ảnh lên", "camera": "Camera"}.get) or "upload"
+        img = (st.file_uploader("Ảnh bảng size", type=["png", "jpg", "jpeg", "webp"], key=K("up"),
+                                help="Trên điện thoại, nút này cũng cho chọn 'Chụp ảnh'.")
+               if src == "upload" else st.camera_input("Chụp bảng size", key=K("cam")))
+        if img is not None:
+            st.image(img, width=420)
+            if st.button("Đọc bảng size", type="primary", disabled=not key_ok, key=K("scan"),
+                         icon=":material/auto_awesome:"):
+                try:
+                    res = state.scan(img.getvalue(), tuple(zones))
+                except Exception as e:
+                    st.error(f"Không đọc được ảnh: {e}")
+                else:
+                    if not res["rows"] and not res.get("hw"):
+                        st.warning("Không tìm thấy cột nào khớp với loại đồ này. "
+                                   "Thử ảnh rõ hơn hoặc chọn đúng loại đồ.")
+                    else:
+                        wide = rows_to_wide(res["rows"], zones)
+                        if wide:
+                            ss[K("df")] = pd.DataFrame(wide, columns=["size", *zones])
+                        if res.get("hw"):
+                            ss[K("hwdf")] = pd.DataFrame(res["hw"], columns=HW_COLS)
+                        ss[K("ver")] += 1
+                        ss[K("pending")] = res
+                        st.rerun()
+
+    tab_m, tab_hw = st.tabs(["Số đo sản phẩm / cơ thể", "Theo chiều cao & cân nặng"])
+
+    with tab_m:
+        o1, o2, o3 = st.columns(3)
+        chart_type = o1.radio("Bảng ghi", ["garment", "body"], format_func=CHART_TYPE_LABEL.get,
+                              key=K("type"),
+                              help="Sản phẩm: số đo của chính món đồ (vd 'ngực áo 100 cm'). "
+                                   "Cơ thể: bảng ghi người có số đo bao nhiêu thì mặc vừa.")
+        unit = o2.radio("Đơn vị", ["cm", "inch"], horizontal=True, key=K("unit"))
+        stretch = o2.checkbox("Vải co giãn", key=K("stretch"))
+        has_circ = any(ZONE_KIND[z] == "circ" for z in zones)
+        flat = o3.checkbox("Số đo nửa vòng (đo phẳng)", key=K("flat"),
+                           disabled=not (has_circ and chart_type == "garment"),
+                           help="Nhiều shop ghi 'ngang ngực 50 cm' tức là nửa vòng. Chọn để tự nhân 2.")
+        insole = o3.checkbox("Ghi chiều dài lót giày", key=K("insole"), disabled=cat not in SHOE_CATS,
+                             help="Nếu bảng ghi chiều dài lót giày (insole), app trừ 1 cm để ra chiều dài chân.")
+        flat = flat and has_circ and chart_type == "garment"
+        insole = insole and cat in SHOE_CATS
+
+        col_cfg = {"size": st.column_config.TextColumn("Size", required=True)}
+        col_cfg.update({z: st.column_config.NumberColumn(f"{ZONE_LABEL[z]} ({unit})", min_value=0.0,
+                                                         step=0.1, format="%.1f") for z in zones})
+        edited = st.data_editor(ss[K("df")], key=f"{K('ed')}_{ss[K('ver')]}", num_rows="dynamic",
+                                hide_index=True, column_config=col_cfg, column_order=["size", *zones])
+        st.caption("Cột nào bảng size không có thì để trống. Thêm hoặc xoá dòng ở cuối bảng.")
+
+    with tab_hw:
+        st.caption("Dạng bảng phổ biến trên Shopee: 'M: 1m63–1m70, 55–63 kg'. Chiều cao nhập cm "
+                   "(hoặc mét, vd 1.65). Có thể dùng một mình hoặc cùng bảng số đo.")
+        num = lambda t, s: st.column_config.NumberColumn(t, min_value=0.0, step=s, format="%.1f")
+        hw_edit = st.data_editor(
+            ss[K("hwdf")], key=f"{K('hwed')}_{ss[K('ver')]}", num_rows="dynamic", hide_index=True,
+            column_order=HW_COLS,
+            column_config={"size": st.column_config.TextColumn("Size", required=True),
+                           "h_min": num("Cao từ (cm)", 1.0), "h_max": num("Cao đến (cm)", 1.0),
+                           "w_min": num("Nặng từ (kg)", 0.5), "w_max": num("Nặng đến (kg)", 0.5)})
+        if not (body.get("height") and weight):
+            st.caption("⚠️ Cần có chiều cao và cân nặng ở trang Số đo để dùng bảng này.")
+
+chart = df_to_chart(edited, zones, unit, flat, insole)
+hw = df_to_hw(hw_edit)
+
+st.write("")
+
+# ---------- Bước 3: kết quả ----------
+with card("step3"):
+    step(3, "Kết quả", "Thanh xanh là khoảng hợp lý, chấm tròn là vị trí của bạn so với món đồ.")
+    if not chart and not hw:
+        st.info("Nhập ít nhất một size có số đo hoặc khoảng chiều cao/cân nặng để xem kết quả.")
+    else:
+        offset, n_fb = state.brand_offset(brand.strip(), cat) if brand.strip() else (0.0, 0)
+        result_view(full, chart, cat, chart_type, stretch, offset, n_fb, key=K("rv"),
+                    hw=hw, weight=weight, estimated=frozenset(est), shape=body_shape(body),
+                    style=style)
+
+        if st.button("Lưu vào tủ đồ", type="primary", key=K("save"), icon=":material/bookmark_add:"):
+            if not (brand.strip() or name.strip()):
+                st.error("Nhập hãng hoặc tên sản phẩm để dễ tìm lại.")
+            else:
+                state.save_item(cat, brand.strip(), name.strip(), url.strip(), stretch, chart_type,
+                                chart, hw=hw, style=style, color1=color1, color2=color2)
+                st.success("Đã lưu. Sau khi mua và mặc thử, vào **Tủ đồ** để ghi phản hồi.")

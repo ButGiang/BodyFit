@@ -1,0 +1,136 @@
+"""Khối hiển thị kết quả độ vừa (dùng chung cho trang Kiểm tra đồ và Tủ đồ)."""
+import pandas as pd
+import streamlit as st
+
+from .config import (CATEGORIES, HW_LABEL, HW_UNIT, PREF_LABEL, RESULT_LABEL, STATUS_ICON, STYLES,
+                     ZONE_LABEL)
+from .fit import evaluate, label_of, overall_label, size_conflicts, size_order
+from .style import esc, fmt, render
+
+HW_STATUS = {"vua": "Trong khoảng", "chat": "Vượt khoảng", "rong": "Dưới khoảng"}
+
+
+def size_status(r):
+    if r["n"] == 0:
+        return "na", "Thiếu dữ liệu"
+    sts = [d["status"] for d in r["detail"].values()] + [d["status"] for d in r["hw"].values()]
+    if all(s == "vua" for s in sts):
+        return "vua", "Vừa"
+    if "chat" in sts:
+        return "chat", "Chật"
+    return "rong", "Rộng"
+
+
+def _track(lo, hi, value, status):
+    a, b = min(lo, value) - 2, max(hi, value) + 2
+    pct = lambda x: (x - a) / (b - a) * 100
+    return (f'<div class="bf-track"><div class="bf-range" style="left:{pct(lo):.1f}%;'
+            f'width:{max(pct(hi) - pct(lo), 1.5):.1f}%"></div>'
+            f'<div class="bf-marker {status}" style="left:{pct(value):.1f}%"></div></div>')
+
+
+def zone_bar(zone, d):
+    lo, hi, e, s = d["lo"], d["hi"], d["ease"], d["status"]
+    est = ' <span class="bf-tag est">ước lượng</span>' if d.get("est") else ""
+    body_txt = f"≈ {fmt(d['body'])}" if d.get("est") else fmt(d["body"])
+    return f"""<div class="bf-zone">
+      <div class="bf-zone-head"><span>{esc(ZONE_LABEL[zone])}{est}</span>
+        <span class="bf-tag {s}">{RESULT_LABEL[s]} · {e:+.1f} cm</span></div>
+      {_track(lo, hi, e, s)}
+      <div class="bf-zone-foot"><span>Cơ thể: <b>{body_txt} cm</b></span>
+        <span>Món đồ: <b>{fmt(d['garment'])} cm</b></span>
+        <span>Độ dư hợp lý: {lo:+.1f} → {hi:+.1f} cm</span></div></div>"""
+
+
+def hw_bar(metric, d):
+    lo, hi, v, s = d["lo"], d["hi"], d["body"], d["status"]
+    u = HW_UNIT[metric]
+    return f"""<div class="bf-zone">
+      <div class="bf-zone-head"><span>{HW_LABEL[metric]}</span>
+        <span class="bf-tag {s}">{HW_STATUS[s]}</span></div>
+      {_track(lo, hi, v, s)}
+      <div class="bf-zone-foot"><span>Bạn: <b>{fmt(v)} {u}</b></span>
+        <span>Size phù hợp: {fmt(lo)} – {fmt(hi)} {u}</span></div></div>"""
+
+
+def shape_box(shape):
+    return (f'<div class="bf-note"><b>Dáng người: {esc(shape["label"])}</b> · ngực − eo = {fmt(shape["drop"])} cm'
+            f'<br>Nên chọn <b>{esc(shape["fit"])}</b>. {esc(shape["desc"])}</div>')
+
+
+@st.fragment
+def result_view(body, chart, category, chart_type, stretch, offset=0.0, n_feedback=0, key="rv",
+                hw=None, weight=None, estimated=(), shape=None, style=None):
+    """Là fragment: đổi 'kiểu mặc' chỉ chạy lại phần này, không chạy lại cả trang."""
+    hw = hw or {}
+    pref = st.segmented_control("Bạn thích mặc", list(PREF_LABEL), default="vua",
+                                format_func=PREF_LABEL.get, key=f"{key}_pref") or "vua"
+    res = evaluate(body, chart, category, pref, stretch, chart_type, offset,
+                   hw=hw, weight=weight, estimated=estimated, shape=shape, style=style)
+    ok = [r for r in res if r["n"] > 0]
+    if not ok:
+        st.warning("Không có vùng đo nào để so sánh. Kiểm tra lại số đo cơ thể, cân nặng "
+                   "hoặc các cột của bảng size.")
+        return
+
+    best = ok[0]
+    order = size_order(chart, hw)
+    label, kind = overall_label(best["score"])
+    tone = {"success": "", "warning": "warn", "error": "bad"}[kind]
+    sub = f"Điểm lệch {fmt(best['score'], 2)} · so sánh {best['n']} tiêu chí"
+    grp = STYLES.get(CATEGORIES[category]["group"], {})
+    if style in grp:
+        sub += f" · kiểu {grp[style]['label']}"
+    n_est = sum(1 for d in best["detail"].values() if d.get("est"))
+    if n_est:
+        sub += f" · {n_est} vùng dùng số ước lượng"
+    if offset:
+        sub += f" · đã hiệu chỉnh theo hãng {offset:+.1f} cm từ {n_feedback} phản hồi"
+    render(f"""<div class="bf-result {tone}"><div class="bf-size">{esc(best['size'])}</div>
+               <div><div class="bf-result-eyebrow">Size nên chọn</div>
+               <div class="bf-result-title">{esc(label)}</div>
+               <div class="bf-result-sub">{esc(sub)}</div></div></div>""")
+
+    # Ô từng size, giữ thứ tự gốc của bảng size
+    tiles = []
+    for size in order:
+        r = next(x for x in res if x["size"] == size)
+        s, txt = size_status(r)
+        cls = "bf-tile best" if size == best["size"] else "bf-tile"
+        tiles.append(f'<div class="{cls}"><div class="bf-tile-size">{esc(size)}</div>'
+                     f'<div class="bf-tile-st s-{s}">{txt}</div></div>')
+    render('<div class="bf-tiles">' + "".join(tiles) + "</div>")
+
+    # Cảnh báo lệch size giữa các vùng
+    conflict = size_conflicts(ok, order, category, best["size"])
+    if conflict:
+        groups = " · ".join(f"<b>{esc(s)}</b>: {esc(', '.join(label_of(z) for z in zs))}"
+                            for s, zs in conflict["groups"].items())
+        tips = "".join(f"<li>{esc(t)}</li>" for t in conflict["advice"])
+        render(f'<div class="bf-note warn"><b>Các vùng hợp với size khác nhau</b><br>{groups}'
+               f'<ul>{tips}</ul></div>')
+
+    if shape and category not in ("giay", "dep"):
+        render(shape_box(shape))
+
+    bars = "".join(zone_bar(z, d) for z, d in best["detail"].items())
+    bars += "".join(hw_bar(m, d) for m, d in best["hw"].items())
+    render(f'<div class="bf-group">Chi tiết size {esc(best["size"])}</div>' + bars)
+
+    with st.expander("So sánh tất cả các size"):
+        zones = [z for z in CATEGORIES[category]["ease"] if any(z in r["detail"] for r in res)]
+        metrics = [m for m in HW_LABEL if any(m in r["hw"] for r in res)]
+        rows = []
+        for r in res:
+            row = {"Size": r["size"], "Điểm lệch": r["score"] if r["n"] else None}
+            for z in zones:
+                d = r["detail"].get(z)
+                row[ZONE_LABEL[z]] = f"{STATUS_ICON[d['status']]} {d['ease']:+.1f}" if d else "—"
+            for m in metrics:
+                d = r["hw"].get(m)
+                row[HW_LABEL[m]] = (f"{STATUS_ICON[d['status']]} {fmt(d['lo'])}–{fmt(d['hi'])}"
+                                    if d else "—")
+            rows.append(row)
+        st.dataframe(pd.DataFrame(rows), hide_index=True)
+        st.caption("Số ± là độ dư (cm) = số đo món đồ − số đo cơ thể. Cột chiều cao/cân nặng là khoảng "
+                   "của size. Điểm lệch càng thấp càng vừa.")
