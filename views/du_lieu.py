@@ -21,13 +21,15 @@ with left:
         up = st.file_uploader("File .db", type=["db"], label_visibility="collapsed")
         if up is not None:
             st.warning("Khôi phục sẽ ghi đè toàn bộ dữ liệu hiện tại.")
-            if st.button("Khôi phục", icon=":material/restore:"):
+            sure = st.checkbox("Tôi đã hiểu, ghi đè dữ liệu hiện tại", key="dl_sure")
+            if st.button("Khôi phục", icon=":material/restore:", disabled=not sure):
                 try:
                     state.restore(up.getvalue())
-                    st.success("Đã khôi phục.")
-                    st.rerun()
                 except Exception as e:
                     st.error(f"Không khôi phục được: {e}")
+                else:
+                    st.toast("Đã khôi phục dữ liệu", icon=":material/check_circle:")
+                    st.rerun()
 
 with right:
     with card("ai"):
@@ -47,6 +49,8 @@ with right:
                    <div class="bf-row"><span>Món trong tủ đồ</span><b>{len(state.items())}</b></div>""")
         st.write("")
         if st.button("Thêm dữ liệu mẫu", icon=":material/science:"):
-            state.seed_demo()
-            st.toast("Đã thêm dữ liệu mẫu")
-            st.rerun()
+            if state.seed_demo():
+                st.toast("Đã thêm dữ liệu mẫu")
+                st.rerun()
+            else:
+                st.info("Dữ liệu mẫu đã có sẵn, không thêm trùng.")

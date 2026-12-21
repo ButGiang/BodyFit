@@ -19,7 +19,6 @@ pg = st.navigation({
     "Công cụ": [
         st.Page("views/so_do.py", title="Số đo cơ thể", icon=":material/straighten:"),
         st.Page("views/kiem_tra.py", title="Kiểm tra đồ", icon=":material/checkroom:"),
-        st.Page("views/thu_do_3d.py", title="Thử đồ 3D", icon=":material/view_in_ar:"),
         st.Page("views/tu_do.py", title="Tủ đồ", icon=":material/inventory_2:"),
         st.Page("views/phoi_do.py", title="Phối đồ", icon=":material/palette:"),
     ],

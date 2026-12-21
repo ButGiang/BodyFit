@@ -33,6 +33,9 @@ def init(c):
         for col in ("style", "color1", "color2"):
             if col not in cols:
                 c.execute(f"ALTER TABLE items ADD COLUMN {col} TEXT")
+        fcols = {r[1] for r in c.execute("PRAGMA table_info(feedback)")}
+        if "predicted" not in fcols:
+            c.execute("ALTER TABLE feedback ADD COLUMN predicted TEXT")
         with c:
             c.executemany(
                 """INSERT INTO zones(key, label, grp, kind, guide, sort) VALUES (?,?,?,?,?,?)
@@ -152,31 +155,34 @@ def delete_item(c, iid):
         c.execute("DELETE FROM items WHERE id = ?", (iid,))
 
 
-def add_feedback(c, item_id, size, result, note=""):
+def add_feedback(c, item_id, size, result, note="", predicted=None):
+    predicted = predicted if predicted in FEEDBACK_SCORE else None
     with _LOCK, c:
-        c.execute("INSERT INTO feedback(item_id, size, result, note) VALUES (?,?,?,?)",
-                  (item_id, size, result, note or None))
+        c.execute("INSERT INTO feedback(item_id, size, result, note, predicted) VALUES (?,?,?,?,?)",
+                  (item_id, size, result, note or None, predicted))
 
 
 def list_feedback(c, item_id):
-    return _df(c, """SELECT id, created_at, size, result, note FROM feedback
+    return _df(c, """SELECT id, created_at, size, predicted, result, note FROM feedback
                      WHERE item_id = ? ORDER BY id DESC""", (item_id,))
 
 
 def brand_offset(c, brand, category):
     """
-    Hiệu chỉnh theo hãng từ phản hồi: hay 'chật' → món đồ thực tế nhỏ hơn bảng size
-    → trừ bớt số đo món đồ. Co về 0 khi ít phản hồi, giới hạn ±4 cm.
+    Hiệu chỉnh theo hãng từ phản hồi, chỉ tính phần CHÊNH giữa thực tế và dự đoán của app:
+    app đoán 'vừa' mà mặc thấy 'chật' → đồ hãng này thực tế nhỏ hơn bảng size → trừ bớt số đo.
+    App đã đoán 'chật' và đúng là chật → không hiệu chỉnh. Phản hồi cũ chưa có dự đoán coi như
+    app đoán 'vừa'. Co về 0 khi ít phản hồi, giới hạn ±4 cm.
     """
     if not brand:
         return 0.0, 0
-    rows = _rows(c, """SELECT f.result FROM feedback f JOIN items i ON i.id = f.item_id
+    rows = _rows(c, """SELECT f.result, f.predicted FROM feedback f JOIN items i ON i.id = f.item_id
                        WHERE i.brand = ? COLLATE NOCASE AND i.category = ?""",
                  (brand.strip(), category))
     n = len(rows)
     if n == 0:
         return 0.0, 0
-    mean = sum(FEEDBACK_SCORE[r[0]] for r in rows) / n
+    mean = sum(FEEDBACK_SCORE[res] - FEEDBACK_SCORE.get(pred or "vua", 0.0) for res, pred in rows) / n
     off = mean * n / (n + 1)
     return round(max(-4.0, min(4.0, off)), 1), n
 
@@ -218,6 +224,10 @@ def restore(c, data: bytes):
 
 # ---------- dữ liệu mẫu ----------
 def seed_demo(c):
+    """Thêm dữ liệu mẫu. Trả về False nếu đã có dữ liệu mẫu (không thêm trùng)."""
+    if _rows(c, "SELECT 1 FROM items WHERE brand = 'Demo' LIMIT 1") or \
+            _rows(c, "SELECT 1 FROM sessions WHERE note = 'Dữ liệu mẫu' LIMIT 1"):
+        return False
     save_session(c, date.today().isoformat(), 65, {
         "height": 170, "neck": 38, "shoulder": 44, "chest": 92, "waist": 78,
         "sleeve": 60, "bicep": 30, "torso": 62, "hip": 94, "thigh": 55, "inseam": 76,
@@ -259,6 +269,7 @@ def seed_demo(c):
                              ("Giày chạy bộ", "#F5F5F2", "#C62828")):
             c.execute("UPDATE items SET color1 = ?, color2 = ? WHERE brand = 'Demo' AND name = ? "
                       "AND color1 IS NULL", (c1, c2, name))
+    return True
 
 
 # ---------- màu sắc / bộ phối ----------

@@ -11,7 +11,7 @@ def bmi(height, weight):
 def estimate_missing(body, weight=None):
     """
     Trả về (body_đầy_đủ, {vùng: giá_trị_ước_lượng}).
-    Chỉ điền vùng chưa đo. Ưu tiên suy từ vùng đã đo, sau đó mới từ chiều cao + BMI.
+    Chỉ điền vùng chưa đo, suy từ chiều cao, cân nặng và các vùng đã đo.
     """
     b = {k: v for k, v in body.items() if v}
     est = {}
@@ -28,16 +28,18 @@ def estimate_missing(body, weight=None):
         put(zone, ratio * h)
     put("foot_width", 0.385 * b["foot_len"])
 
-    # Số đo vòng: cần BMI hoặc một vòng đã đo để suy ra
+    # Số đo vòng: kết hợp vùng đã đo (ngực ≈ eo + 12) và chiều cao + BMI (lấy trung bình khi có cả hai)
     bm = bmi(h, weight)
     f = math.sqrt(bm / 22) if bm else None
-    if f:
-        put("chest", 0.535 * h * f)
-        put("waist", 0.455 * h * (bm / 22) ** 0.8)
-    if b.get("waist"):
-        put("chest", b["waist"] + 12)
-    if b.get("chest"):
-        put("waist", b["chest"] - 12)
+    chest0, waist0 = b.get("chest"), b.get("waist")
+    if not chest0:
+        cands = ([waist0 + 12] if waist0 else []) + ([0.535 * h * f] if f else [])
+        if cands:
+            put("chest", sum(cands) / len(cands))
+    if not waist0:
+        cands = ([chest0 - 12] if chest0 else []) + ([0.455 * h * (bm / 22) ** 0.8] if f else [])
+        if cands:
+            put("waist", sum(cands) / len(cands))
     if b.get("waist"):
         put("hip", max(b["waist"] + 4, 0.56 * h * f) if f else b["waist"] + 14)
     if b.get("hip"):

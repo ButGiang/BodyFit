@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS feedback (
   item_id    INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
   size       TEXT NOT NULL,
   result     TEXT NOT NULL CHECK (result IN ('chat', 'vua', 'rong')),
+  predicted  TEXT,             -- app dự đoán size này chật/vừa/rộng lúc ghi phản hồi
   note       TEXT,
   created_at TEXT NOT NULL DEFAULT (date('now', 'localtime'))
 );

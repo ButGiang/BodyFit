@@ -82,62 +82,45 @@ SHOE_CATS = {k for k, v in CATEGORIES.items() if v["group"] == "shoe"}
 
 # ---------- Kiểu dáng ----------
 # ease: khoảng độ dư thay cho dáng regular của loại đồ (cm). Vùng không ghi → dùng của loại đồ.
-# shape: thông số dựng hình 3D (cm) cho các vùng bảng size thường không ghi.
-#   Áo: hip = độ dư ở gấu áo, drop = trễ vai, len = dài thêm so với dài thân, cuff = độ dư cổ tay áo.
-#   Quần: knee / calf / hem = độ dư ở gối, bắp chân, gấu quần.
 STYLES = {
     "top": {
         "muscle": {"label": "Muscle fit (ôm cơ)", "desc": "Ôm sát ngực, vai và bắp tay để tôn cơ. Hợp dáng thể thao.",
                    "ease": {"chest": (2, 6), "shoulder": (-1, 1), "waist": (0, 8), "bicep": (0, 3),
-                            "torso": (-2, 4), "sleeve": (-2, 1)},
-                   "shape": {"hip": 4, "drop": 0, "len": 0, "cuff": 3}},
+                            "torso": (-2, 4), "sleeve": (-2, 1)}},
         "slim": {"label": "Slim fit (ôm)", "desc": "Ôm theo thân, gọn eo. Hợp người gầy hoặc dáng thể thao.",
-                 "ease": {"chest": (4, 9), "shoulder": (-1, 1.5), "waist": (2, 10), "bicep": (1, 5), "torso": (0, 6)},
-                 "shape": {"hip": 6, "drop": 0, "len": 2, "cuff": 4}},
+                 "ease": {"chest": (4, 9), "shoulder": (-1, 1.5), "waist": (2, 10), "bicep": (1, 5), "torso": (0, 6)}},
         "regular": {"label": "Regular fit (vừa)", "desc": "Dáng tiêu chuẩn, thoải mái vừa phải, hợp đa số dáng người.",
-                    "ease": {}, "shape": {"hip": 10, "drop": 0.5, "len": 4, "cuff": 6}},
+                    "ease": {}},
         "relaxed": {"label": "Relaxed fit (thoải mái)", "desc": "Rộng hơn regular ở thân và tay, hợp người đầy bụng.",
                     "ease": {"chest": (12, 18), "shoulder": (1, 4), "waist": (12, 24), "bicep": (5, 11),
-                             "torso": (2, 10), "sleeve": (0, 3)},
-                    "shape": {"hip": 16, "drop": 2, "len": 5, "cuff": 8}},
+                             "torso": (2, 10), "sleeve": (0, 3)}},
         "oversize": {"label": "Oversize (rộng, trễ vai)", "desc": "Thân rộng, vai trễ 4–8 cm, dài hơn. Phong cách đường phố.",
                      "ease": {"chest": (18, 32), "shoulder": (4, 10), "waist": (18, 36), "bicep": (8, 16),
-                              "torso": (4, 14), "sleeve": (-4, 6)},
-                     "shape": {"hip": 26, "drop": 6, "len": 8, "cuff": 10}},
+                              "torso": (4, 14), "sleeve": (-4, 6)}},
         "boxy": {"label": "Boxy (rộng, ngắn)", "desc": "Thân vuông, rộng và ngắn, gấu áo ngang hông.",
-                 "ease": {"chest": (14, 24), "shoulder": (2, 6), "waist": (16, 30), "bicep": (6, 12), "torso": (-8, 2)},
-                 "shape": {"hip": 22, "drop": 3, "len": -4, "cuff": 9}},
+                 "ease": {"chest": (14, 24), "shoulder": (2, 6), "waist": (16, 30), "bicep": (6, 12), "torso": (-8, 2)}},
     },
     "bottom": {
         "skinny": {"label": "Ống bó (skinny)", "desc": "Ôm sát từ đùi xuống cổ chân. Thường cần vải co giãn.",
-                   "ease": {"waist": (0, 2), "hip": (0, 5), "thigh": (0, 4)},
-                   "shape": {"knee": 2, "calf": 1, "hem": 5}},
+                   "ease": {"waist": (0, 2), "hip": (0, 5), "thigh": (0, 4)}},
         "slim": {"label": "Ống ôm (slim)", "desc": "Ôm nhẹ đùi và bắp chân, gấu nhỏ, gọn gàng.",
-                 "ease": {"hip": (2, 7), "thigh": (2, 6)},
-                 "shape": {"knee": 5, "calf": 4, "hem": 10}},
+                 "ease": {"hip": (2, 7), "thigh": (2, 6)}},
         "tapered": {"label": "Ống côn (tapered)", "desc": "Thoải mái ở đùi, nhỏ dần về gấu. Hợp người đùi to.",
-                    "ease": {"hip": (3, 9), "thigh": (4, 10)},
-                    "shape": {"knee": 7, "calf": 5, "hem": 8}},
+                    "ease": {"hip": (3, 9), "thigh": (4, 10)}},
         "straight": {"label": "Ống đứng (straight)", "desc": "Rộng đều từ gối xuống gấu, dáng cổ điển.",
-                     "ease": {"hip": (3, 10), "thigh": (5, 11)},
-                     "shape": {"knee": 10, "calf": 12, "hem": 16}},
+                     "ease": {"hip": (3, 10), "thigh": (5, 11)}},
         "regular": {"label": "Regular (vừa)", "desc": "Dáng tiêu chuẩn, hơi rộng hơn ống đứng.",
-                    "ease": {}, "shape": {"knee": 11, "calf": 13, "hem": 18}},
+                    "ease": {}},
         "bootcut": {"label": "Ống loe nhẹ (bootcut)", "desc": "Ôm đùi, loe nhẹ từ gối để vừa cổ giày boot.",
-                    "ease": {"hip": (2, 8), "thigh": (3, 8)},
-                    "shape": {"knee": 6, "calf": 9, "hem": 22}},
+                    "ease": {"hip": (2, 8), "thigh": (3, 8)}},
         "flare": {"label": "Ống loe (flare)", "desc": "Ôm đùi và gối, loe rõ từ gối xuống gấu.",
-                  "ease": {"hip": (2, 8), "thigh": (3, 8)},
-                  "shape": {"knee": 5, "calf": 12, "hem": 32}},
+                  "ease": {"hip": (2, 8), "thigh": (3, 8)}},
         "wide": {"label": "Ống suông / rộng (wide)", "desc": "Rộng thẳng từ đùi xuống, rủ nhẹ, thoải mái.",
-                 "ease": {"hip": (6, 16), "thigh": (10, 22)},
-                 "shape": {"knee": 20, "calf": 24, "hem": 30}},
+                 "ease": {"hip": (6, 16), "thigh": (10, 22)}},
         "baggy": {"label": "Baggy (thùng thình)", "desc": "Rộng nhiều ở mông và đùi, phong cách đường phố.",
-                  "ease": {"hip": (10, 22), "thigh": (14, 28)},
-                  "shape": {"knee": 22, "calf": 22, "hem": 22}},
+                  "ease": {"hip": (10, 22), "thigh": (14, 28)}},
         "jogger": {"label": "Jogger (bo gấu)", "desc": "Cạp chun, thân thoải mái, bo chun ở cổ chân.",
-                   "ease": {"waist": (-4, 3), "hip": (4, 14), "thigh": (5, 14)},
-                   "shape": {"knee": 12, "calf": 8, "hem": 1}},
+                   "ease": {"waist": (-4, 3), "hip": (4, 14), "thigh": (5, 14)}},
     },
 }
 
@@ -167,7 +150,21 @@ BODY_TOL = {"circ": (-2.0, 3.0), "len": (-2.0, 2.5), "foot": (-0.2, 0.6)}
 
 PREF_LABEL = {"om": "Ôm", "vua": "Vừa", "rong": "Rộng rãi"}
 PREF_SHIFT = {"om": -3, "vua": 0, "rong": 4}   # chỉ áp dụng cho số đo vòng
-STRETCH_RELAX = 4                               # vải co giãn: cho phép chật hơn 4 cm
+STRETCH_RELAX = 4                               # vải co giãn: cho phép chật hơn 4 cm (số đo vòng)
+STRETCH_SKIP = {"neck"}                         # cổ áo không co giãn theo thân vải
+
+# Hiệu chỉnh theo hãng (từ phản hồi) chỉ cộng vào số đo vòng; với giày dép thu nhỏ còn 1/4
+# và chỉ áp cho chiều dài chân (±4 cm ở số đo vòng ≈ ±1 cm ở chiều dài giày).
+SHOE_OFFSET_SCALE = 0.25
+
+# Khoảng hợp lý của số đo người lớn (cm, kg) — dùng để bắt lỗi gõ nhầm khi nhập số đo
+PLAUSIBLE = {
+    "height": (120, 230), "weight": (30, 250), "neck": (25, 60), "shoulder": (30, 65),
+    "chest": (60, 170), "waist": (50, 170), "sleeve": (40, 85), "bicep": (18, 60),
+    "torso": (40, 95), "hip": (60, 170), "thigh": (30, 95), "knee": (25, 65), "calf": (22, 60),
+    "inseam": (50, 105), "outseam": (70, 135), "foot_len": (18, 34), "foot_width": (6, 15),
+}
+FINE_STEP = {"foot_len", "foot_width"}          # nhập bước 0,1 cm
 
 RESULT_LABEL = {"chat": "Chật", "vua": "Vừa", "rong": "Rộng"}
 STATUS_ICON = {"chat": "🔴", "vua": "✅", "rong": "🟡"}
@@ -205,11 +202,3 @@ SHAPES = {
 UPPER_ZONES = {"chest", "shoulder", "neck", "bicep"}
 LENGTH_ZONES = {"sleeve", "torso", "inseam", "outseam"}
 
-# ---------- Thử đồ 3D ----------
-COLORS = {
-    "Xanh navy": "#1E3A8A", "Trắng": "#F3F4F6", "Đen": "#1F2937", "Xám": "#6B7280",
-    "Be / kaki": "#C8B48F", "Xanh jean": "#3B5B8C", "Xanh rêu": "#4D5D3A",
-    "Đỏ đô": "#7F1D1D", "Nâu": "#6B4423",
-}
-DEFAULT_COLOR = {"top": "Xanh navy", "bottom": "Be / kaki", "quan_jean": "Xanh jean",
-                 "quan_au": "Xám", "jogger": "Đen", "blazer": "Xám", "so_mi": "Trắng"}

@@ -5,7 +5,8 @@ Python · Streamlit · SQLite · Gemini (tuỳ chọn)</p>
 
 ## Tính năng
 - **Bảng điều khiển:** số đo mới nhất, cân nặng, BMI theo chuẩn châu Á, tỉ lệ eo/mông, biểu đồ cân nặng.
-- **Số đo cơ thể:** 13 vùng đo, mỗi ô có hướng dẫn cách đo; lịch sử và biểu đồ theo thời gian.
+- **Số đo cơ thể:** 16 vùng đo, mỗi ô có hướng dẫn cách đo; lịch sử và biểu đồ theo thời gian.
+  Bắt lỗi gõ nhầm (số ngoài khoảng hợp lý), chỉ ghi các số thay đổi vào lần đo mới.
 - **Kiểm tra đồ:** 8 loại áo (thun, polo, sơ mi, ba lỗ, len/nỉ, hoodie, áo khoác, blazer), 5 loại quần (jean, kaki/chino, âu, jogger, short), giày, dép.
   - **Kiểu dáng:** áo muscle / slim / regular / relaxed / oversize / boxy; quần skinny / slim / tapered /
     straight / regular / bootcut / flare / wide (ống suông) / baggy / jogger. Kiểu dáng đổi khoảng độ dư được coi là vừa.
@@ -20,11 +21,8 @@ Python · Streamlit · SQLite · Gemini (tuỳ chọn)</p>
   - Ước lượng vùng chưa đo từ chiều cao, cân nặng và các vùng đã đo (tính nửa trọng số, có đánh dấu).
   - Nhận diện dáng người theo độ chênh ngực − eo: thể thao → slim fit, cân đối → regular,
     đầy bụng → regular/relaxed. Dáng người làm tăng trọng số vùng quan trọng khi chấm size.
-- **Tủ đồ:** lưu món đã kiểm tra, ghi phản hồi chật / vừa / rộng → app tự hiệu chỉnh theo hãng.
-- **Thử đồ 3D:** ma-nơ-canh dựng theo đúng số đo (chu vi từng mặt cắt = số đo của bạn), xoay 360°.
-  - Mặc kiểu mẫu hoặc món trong tủ đồ, chuyển size nhanh, chọn màu.
-  - Tô màu theo độ vừa (xanh vừa · đỏ chật · vàng rộng), xem xuyên, so sánh 2 kiểu dáng cạnh nhau.
-  - Chỉ là hình minh hoạ độ rộng / hẹp, không mô phỏng chất liệu hay nếp vải.
+- **Tủ đồ:** lưu món đã kiểm tra, ghi phản hồi chật / vừa / rộng. App lưu kèm dự đoán của nó và chỉ hiệu chỉnh
+  theo hãng khi thực tế khác dự đoán (chỉ cộng vào số đo vòng; giày dép thu nhỏ còn 1/4, chỉ chiều dài chân).
 - **Dữ liệu & cài đặt:** sao lưu / khôi phục file `.db`.
 - **Màu sắc & phối đồ:**
   - Gắn màu chính / màu phụ cho từng món: bảng 25 màu thời trang nam, chọn mã màu tự do, hoặc lấy màu từ ảnh sản phẩm.
@@ -73,7 +71,6 @@ core/fit.py         logic chấm độ vừa (hàm thuần)
 core/db.py          SQLite
 core/state.py       cache + kết nối cho Streamlit
 core/scan.py        đọc ảnh bảng size bằng Gemini
-core/mannequin.py   dựng ma-nơ-canh và quần áo 3D (Plotly)
 core/colors.py      bảng màu, chấm điểm phối màu, gợi ý, hình phẳng (SVG)
 core/color_ui.py    ô chọn màu dùng chung
 core/style.py       theme CSS và khối HTML

@@ -2,8 +2,8 @@
 import math
 
 from .config import (BODY_TOL, CATEGORIES, EST_WEIGHT, HW_LABEL, HW_RULE, LENGTH_ZONES,
-                     PANTS_CATS, PREF_SHIFT, SHOE_CATS, STRETCH_RELAX, STYLES, TOP_CATS,
-                     UPPER_ZONES, ZONE_KIND, ZONE_LABEL)
+                     PANTS_CATS, PREF_SHIFT, SHOE_CATS, SHOE_OFFSET_SCALE, STRETCH_RELAX,
+                     STRETCH_SKIP, STYLES, TOP_CATS, UPPER_ZONES, ZONE_KIND, ZONE_LABEL)
 
 
 def style_ease(category, zone, style):
@@ -28,9 +28,18 @@ def bounds(category, zone, pref="vua", stretch=False, chart_type="garment", styl
     elif style_ease(category, zone, style):
         lo, hi = style_ease(category, zone, style)
     lo, hi = lo + shift, hi + shift
-    if stretch and kind == "circ":
+    if stretch and kind == "circ" and zone not in STRETCH_SKIP:
         lo -= STRETCH_RELAX
     return lo, hi, w
+
+
+def zone_offset(category, zone, offset):
+    """Phần hiệu chỉnh theo hãng áp cho một vùng: chỉ số đo vòng; giày dép chỉ chiều dài chân, thu nhỏ."""
+    if not offset:
+        return 0.0
+    if category in SHOE_CATS:
+        return offset * SHOE_OFFSET_SCALE if zone == "foot_len" else 0.0
+    return offset if ZONE_KIND[zone] == "circ" else 0.0
 
 
 def zone_penalty(ease, lo, hi):
@@ -77,7 +86,7 @@ def evaluate(body, chart, category, pref="vua", stretch=False, chart_type="garme
                 continue
             lo, hi, w = bounds(category, z, pref, stretch, chart_type, style)
             w *= mult.get(z, 1.0) * (EST_WEIGHT if z in estimated else 1.0)
-            garment = zones[z] + offset
+            garment = zones[z] + zone_offset(category, z, offset)
             ease = garment - body[z]
             p = zone_penalty(ease, lo, hi)
             score += p * w
@@ -98,7 +107,21 @@ def evaluate(body, chart, category, pref="vua", stretch=False, chart_type="garme
             hwd[m] = {"body": v, "lo": lo, "hi": hi, "status": status, "penalty": round(p * w, 2)}
         results.append({"size": size, "score": round(score, 2), "dev": round(dev, 3),
                         "n": len(detail) + len(hwd), "detail": detail, "hw": hwd})
-    return sorted(results, key=lambda r: (r["n"] == 0, r["score"], r["dev"], -r["n"]))
+    # Size thiếu số đo (ít tiêu chí hơn size đầy đủ nhất) xếp sau, để ô trống không bị coi là "vừa"
+    max_n = max((r["n"] for r in results), default=0)
+    for r in results:
+        r["partial"] = 0 < r["n"] < max_n
+    return sorted(results, key=lambda r: (r["n"] == 0, r["partial"], r["score"], r["dev"], -r["n"]))
+
+
+def size_verdict(r):
+    """Đánh giá tổng của một size: 'vua' | 'chat' | 'rong' | 'na' (không có dữ liệu)."""
+    if not r or r["n"] == 0:
+        return "na"
+    sts = [d["status"] for d in r["detail"].values()] + [d["status"] for d in r["hw"].values()]
+    if all(s == "vua" for s in sts):
+        return "vua"
+    return "chat" if "chat" in sts else "rong"
 
 
 def overall_label(score):

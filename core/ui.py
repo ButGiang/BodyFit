@@ -2,23 +2,21 @@
 import pandas as pd
 import streamlit as st
 
-from .config import (CATEGORIES, HW_LABEL, HW_UNIT, PREF_LABEL, RESULT_LABEL, STATUS_ICON, STYLES,
-                     ZONE_LABEL)
-from .fit import evaluate, label_of, overall_label, size_conflicts, size_order
+from .config import (CATEGORIES, HW_LABEL, HW_UNIT, PANTS_CATS, PREF_LABEL, RESULT_LABEL,
+                     SHOE_CATS, SHOE_OFFSET_SCALE, STATUS_ICON, STYLES, TOP_CATS, ZONE_LABEL)
+from .fit import evaluate, label_of, overall_label, size_conflicts, size_order, size_verdict
 from .style import esc, fmt, render
 
 HW_STATUS = {"vua": "Trong khoảng", "chat": "Vượt khoảng", "rong": "Dưới khoảng"}
+VERDICT_TXT = {"na": "Thiếu dữ liệu", "vua": "Vừa", "chat": "Chật", "rong": "Rộng"}
 
 
 def size_status(r):
-    if r["n"] == 0:
-        return "na", "Thiếu dữ liệu"
-    sts = [d["status"] for d in r["detail"].values()] + [d["status"] for d in r["hw"].values()]
-    if all(s == "vua" for s in sts):
-        return "vua", "Vừa"
-    if "chat" in sts:
-        return "chat", "Chật"
-    return "rong", "Rộng"
+    v = size_verdict(r)
+    txt = VERDICT_TXT[v]
+    if r.get("partial"):
+        txt += " · thiếu số đo"
+    return v, txt
 
 
 def _track(lo, hi, value, status):
@@ -85,7 +83,9 @@ def result_view(body, chart, category, chart_type, stretch, offset=0.0, n_feedba
     if n_est:
         sub += f" · {n_est} vùng dùng số ước lượng"
     if offset:
-        sub += f" · đã hiệu chỉnh theo hãng {offset:+.1f} cm từ {n_feedback} phản hồi"
+        eff = offset * SHOE_OFFSET_SCALE if category in SHOE_CATS else offset
+        where = "chiều dài chân" if category in SHOE_CATS else "số đo vòng"
+        sub += f" · đã hiệu chỉnh theo hãng {eff:+.1f} cm ({where}) từ {n_feedback} phản hồi"
     render(f"""<div class="bf-result {tone}"><div class="bf-size">{esc(best['size'])}</div>
                <div><div class="bf-result-eyebrow">Size nên chọn</div>
                <div class="bf-result-title">{esc(label)}</div>
@@ -100,6 +100,10 @@ def result_view(body, chart, category, chart_type, stretch, offset=0.0, n_feedba
         tiles.append(f'<div class="{cls}"><div class="bf-tile-size">{esc(size)}</div>'
                      f'<div class="bf-tile-st s-{s}">{txt}</div></div>')
     render('<div class="bf-tiles">' + "".join(tiles) + "</div>")
+    partial = [r["size"] for r in ok if r.get("partial")]
+    if partial:
+        st.caption(f"Size {', '.join(partial)} thiếu một số số đo so với các size khác nên được xếp sau. "
+                   "Điền đủ bảng size để so sánh chính xác.")
 
     # Cảnh báo lệch size giữa các vùng
     conflict = size_conflicts(ok, order, category, best["size"])
@@ -110,7 +114,8 @@ def result_view(body, chart, category, chart_type, stretch, offset=0.0, n_feedba
         render(f'<div class="bf-note warn"><b>Các vùng hợp với size khác nhau</b><br>{groups}'
                f'<ul>{tips}</ul></div>')
 
-    if shape and category not in ("giay", "dep"):
+    # Dáng người chủ yếu ảnh hưởng áo; với quần chỉ đáng nhắc khi đầy bụng (eo quan trọng hơn)
+    if shape and (category in TOP_CATS or (category in PANTS_CATS and shape["key"] == "day_bung")):
         render(shape_box(shape))
 
     bars = "".join(zone_bar(z, d) for z, d in best["detail"].items())

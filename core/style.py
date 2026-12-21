@@ -81,7 +81,10 @@ button[kind="primary"]:hover, [data-testid="stBaseButton-primary"]:hover{filter:
   background:linear-gradient(90deg,#60A5FA 0 17.5%,#34D399 17.5% 40%,#FBBF24 40% 50%,#F87171 50% 100%);}
 .bf-gauge-dot{position:absolute;top:50%;width:18px;height:18px;border-radius:50%;background:#fff;
   border:4px solid var(--bf-ink);transform:translate(-50%,-50%);box-shadow:0 2px 6px rgba(0,0,0,.2);}
-.bf-gauge-scale{display:flex;justify-content:space-between;font-size:.7rem;color:var(--bf-muted);}
+.bf-gauge-scale{position:relative;height:1.1rem;font-size:.7rem;color:var(--bf-muted);}
+.bf-gauge-scale span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap;}
+.bf-gauge-scale span:first-child{transform:none;}
+.bf-gauge-scale span:last-child{transform:translateX(-100%);}
 .bf-big{font-size:2.2rem;font-weight:800;color:var(--bf-ink);letter-spacing:-.02em;}
 .bf-pill{display:inline-block;font-size:.75rem;font-weight:700;padding:.2rem .6rem;border-radius:99px;background:#EEF2FF;color:var(--bf-primary);margin-left:.4rem;vertical-align:middle;}
 
@@ -118,10 +121,6 @@ button[kind="primary"]:hover, [data-testid="stBaseButton-primary"]:hover{filter:
 .bf-tag.cat{background:#EEF2FF;color:var(--bf-primary);}
 .bf-taglist{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.35rem;}
 
-/* Chú thích 3D */
-.bf-legend{display:flex;gap:1rem;flex-wrap:wrap;align-items:center;font-size:.8rem;color:var(--bf-muted);margin-top:.3rem;}
-.bf-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:.35rem;vertical-align:-1px;}
-.bf-legend-tip{margin-left:auto;}
 
 /* Màu sắc, phối đồ */
 .bf-sw{display:inline-block;border-radius:8px;border:1px solid rgba(17,24,39,.15);vertical-align:middle;

@@ -167,6 +167,20 @@ with card("step2"):
 chart = df_to_chart(edited, zones, unit, flat, insole)
 hw = df_to_hw(hw_edit)
 
+# Bắt lỗi nhập phổ biến: quên đánh dấu "nửa vòng" hoặc nhầm đơn vị inch
+if chart and chart_type == "garment":
+    ratios = sorted(v / full[z] for s in chart.values() for z, v in s.items()
+                    if ZONE_KIND[z] == "circ" and full.get(z))
+    if ratios:
+        med = ratios[len(ratios) // 2]
+        if med < 0.7 and not flat and unit == "cm":
+            st.warning(f"Số đo vòng trên bảng chỉ bằng khoảng {med * 100:.0f}% số đo cơ thể của bạn. "
+                       "Có thể bảng ghi **số đo nửa vòng** (ngang ngực, ngang eo) hoặc đơn vị **inch**. "
+                       "Kiểm tra lại tuỳ chọn ở bước 2.", icon=":material/report:")
+        elif med > 1.6:
+            st.warning(f"Số đo vòng trên bảng lớn gấp {med:.1f} lần số đo cơ thể. Có thể đã bật nhầm "
+                       "'nửa vòng' hoặc chọn nhầm đơn vị inch.", icon=":material/report:")
+
 st.write("")
 
 # ---------- Bước 3: kết quả ----------
@@ -180,10 +194,17 @@ with card("step3"):
                     hw=hw, weight=weight, estimated=frozenset(est), shape=body_shape(body),
                     style=style)
 
-        if st.button("Lưu vào tủ đồ", type="primary", key=K("save"), icon=":material/bookmark_add:"):
+        sig = repr((cat, brand.strip(), name.strip(), url.strip(), stretch, chart_type, style,
+                    sorted(chart.items()), sorted(hw.items()), color1, color2))
+        if ss.get(K("saved_sig")) == sig:
+            st.success("Món này đã được lưu vào tủ đồ. Sửa thông tin hoặc bảng size nếu muốn lưu thêm món khác.")
+        elif st.button("Lưu vào tủ đồ", type="primary", key=K("save"), icon=":material/bookmark_add:"):
             if not (brand.strip() or name.strip()):
                 st.error("Nhập hãng hoặc tên sản phẩm để dễ tìm lại.")
             else:
                 state.save_item(cat, brand.strip(), name.strip(), url.strip(), stretch, chart_type,
                                 chart, hw=hw, style=style, color1=color1, color2=color2)
-                st.success("Đã lưu. Sau khi mua và mặc thử, vào **Tủ đồ** để ghi phản hồi.")
+                ss[K("saved_sig")] = sig
+                st.toast("Đã lưu vào tủ đồ. Sau khi mua và mặc thử, vào Tủ đồ để ghi phản hồi.",
+                         icon=":material/check_circle:")
+                st.rerun()

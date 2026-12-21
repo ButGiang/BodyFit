@@ -21,8 +21,10 @@ if not body and w is None:
             st.page_link("views/so_do.py", label="Nhập số đo đầu tiên", icon=":material/add:")
         with c2:
             if st.button("Dùng dữ liệu mẫu", icon=":material/science:"):
-                state.seed_demo()
-                st.rerun()
+                if state.seed_demo():
+                    st.rerun()
+                else:
+                    st.info("Dữ liệu mẫu đã có trong tủ đồ. Nhập số đo của bạn ở trang Số đo cơ thể.")
     st.stop()
 
 # ---------- KPI ----------
@@ -51,7 +53,6 @@ left, right = st.columns([2, 1], gap="medium")
 with left:
     with card("body"):
         card_title("Số đo cơ thể", "Giá trị mới nhất của từng vùng đo (cm). Ô viền nét đứt là số ước lượng.")
-        zone_group = {z[0]: z[2] for z in ZONES}
         latest = {z: (v, d) for z, v, d in state.latest_table()}
         _, est = estimate_missing(body, w)
         html = ""
@@ -88,9 +89,13 @@ with right:
         card_title("Chỉ số cơ thể")
         if bmi:
             pos = max(0, min(100, (bmi - 15) / 20 * 100))
+            # nhãn đặt đúng vị trí trên thang 15–35 (khớp các mốc màu của thanh)
+            marks = "".join(
+                f'<span style="left:{(v - 15) / 20 * 100:.1f}%">{t}</span>'
+                for v, t in ((15, "15"), (18.5, "18,5"), (23, "23"), (25, "25"), (35, "35")))
             render(f"""<div class="bf-big">{bmi:.1f}<span class="bf-pill">{bmi_cls.split(' (')[0]}</span></div>
                 <div class="bf-gauge"><div class="bf-gauge-dot" style="left:{pos:.1f}%"></div></div>
-                <div class="bf-gauge-scale"><span>15</span><span>18,5</span><span>23</span><span>25</span><span>35</span></div>""")
+                <div class="bf-gauge-scale">{marks}</div>""")
         else:
             render('<div class="bf-card-sub">Nhập chiều cao và cân nặng để tính BMI.</div>')
 

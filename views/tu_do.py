@@ -6,7 +6,7 @@ from core.body import body_shape, estimate_missing
 from core.config import CATEGORIES, CHART_TYPE_LABEL, RESULT_LABEL, STYLES, ZONE_LABEL, default_style
 from core.color_ui import color_chip, color_select, set_color, swatch
 from core.colors import dominant_colors, info
-from core.fit import size_order
+from core.fit import evaluate, size_order, size_verdict
 from core.style import card, card_title, empty_state, esc, fmt, page_header, render
 from core.ui import result_view
 
@@ -75,18 +75,22 @@ with card("detail"):
         st.link_button("Mở link sản phẩm", it["url"], icon=":material/open_in_new:")
 
     left, right = st.columns([1.3, 1], gap="large")
+    body = state.latest_body()
+    weight = state.latest_weight()
+    full, est = None, {}
+    if body or weight:
+        zones_cat = CATEGORIES[it["category"]]["ease"]
+        full, est = estimate_missing(body, weight)
+        est = {z: v for z, v in est.items() if z in zones_cat}
+        full = {z: v for z, v in full.items() if z in body or z in est or z == "height"}
     with left:
-        body = state.latest_body()
-        weight = state.latest_weight()
-        if body or weight:
-            zones_cat = CATEGORIES[it["category"]]["ease"]
-            full, est = estimate_missing(body, weight)
-            est = {z: v for z, v in est.items() if z in zones_cat}
-            full = {z: v for z, v in full.items() if z in body or z in est or z == "height"}
+        if full is not None:
             off, n = state.brand_offset(it["brand"] or "", it["category"])
             result_view(full, chart, it["category"], it["chart_type"], bool(it["stretch"]), off, n,
                         key=f"tu_{sel}", hw=hw, weight=weight, estimated=frozenset(est),
                         shape=body_shape(body), style=style)
+        else:
+            st.info("Nhập số đo ở trang Số đo cơ thể để xem độ vừa.")
     with right:
         zones = [z for z in CATEGORIES[it["category"]]["ease"] if any(z in v for v in chart.values())]
         if chart:
@@ -118,6 +122,8 @@ with card("detail"):
                 except Exception as e:
                     found = []
                     st.error(f"Không đọc được ảnh: {e}")
+                if not found and up is not None:
+                    st.caption("Không tìm được màu nào ngoài màu nền. Thử ảnh chụp gần sản phẩm hơn.")
                 for j, d in enumerate(found):
                     a, b, cc = st.columns([3, 1.2, 1.2], vertical_alignment="center")
                     a.markdown(color_chip(d["hex"], f'<b>{d["share"] * 100:.0f}%</b>'), unsafe_allow_html=True)
@@ -135,19 +141,30 @@ with card("detail"):
                 st.rerun()
 
         render('<div class="bf-group">Phản hồi sau khi mặc</div>')
+        st.caption("App lưu kèm dự đoán của nó cho size đã mua. Chỉ khi thực tế khác dự đoán, app mới "
+                   "hiệu chỉnh cho các món cùng hãng và cùng loại.")
         with st.form(f"fb_{sel}", clear_on_submit=True):
             size = st.selectbox("Size đã mua", order)
             result = st.radio("Thực tế mặc", ["chat", "vua", "rong"], index=1, horizontal=True,
                               format_func=RESULT_LABEL.get)
             note = st.text_input("Ghi chú", placeholder="vd: vai hơi chật, dài tay vừa")
             if st.form_submit_button("Lưu phản hồi", type="primary"):
-                state.add_feedback(sel, size, result, note)
+                predicted = None
+                if full is not None:   # dự đoán trên bảng size gốc, chưa hiệu chỉnh theo hãng
+                    res = evaluate(full, chart, it["category"], "vua", bool(it["stretch"]), it["chart_type"],
+                                   0.0, hw=hw, weight=weight, estimated=frozenset(est),
+                                   shape=body_shape(body), style=style)
+                    v = size_verdict(next((r for r in res if r["size"] == size), None))
+                    predicted = None if v == "na" else v
+                state.add_feedback(sel, size, result, note, predicted=predicted)
                 st.rerun()
 
         fb = state.feedback(sel)
         if not fb.empty:
-            st.dataframe(fb.assign(result=fb["result"].map(RESULT_LABEL)).rename(columns={
-                "created_at": "Ngày", "size": "Size", "result": "Kết quả", "note": "Ghi chú"})
+            st.dataframe(fb.assign(result=fb["result"].map(RESULT_LABEL),
+                                   predicted=fb["predicted"].map(RESULT_LABEL).fillna("—")).rename(columns={
+                "created_at": "Ngày", "size": "Size", "predicted": "App dự đoán", "result": "Thực tế",
+                "note": "Ghi chú"})
                 .drop(columns="id"), hide_index=True)
 
         with st.expander("Xoá món này"):

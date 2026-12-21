@@ -1,6 +1,6 @@
 from core.body import body_shape, estimate_missing
+from core.fit import size_verdict, zone_offset
 from core.config import CATEGORIES, STYLES, default_style, styles_for
-from core.mannequin import body_model, ease_map, outfit_meshes, perim
 from core.db import brand_offset, connect, get_chart, get_hw, init, latest_values, save_item, save_session, add_feedback, backup_bytes, restore
 from core.fit import df_to_chart, df_to_hw, evaluate, rows_to_wide, size_conflicts
 
@@ -108,11 +108,6 @@ def test_df_to_chart_inch_flat():
     assert chart == {"M": {"chest": 101.6, "shoulder": 43.2}}
 
 
-FULL = {"height": 170, "neck": 38, "shoulder": 44, "chest": 92, "waist": 78, "sleeve": 60, "bicep": 30,
-        "torso": 62, "hip": 94, "thigh": 55, "knee": 37, "calf": 36, "inseam": 76,
-        "foot_len": 25.5, "foot_width": 9.8}
-
-
 def test_every_category_has_valid_styles():
     for cat, c in CATEGORIES.items():
         s = styles_for(cat)
@@ -137,33 +132,6 @@ def test_skinny_flags_loose_thigh():
     body = {"waist": 78, "hip": 94, "thigh": 55}
     assert evaluate(body, jeans, "quan_jean", style="skinny")[0]["detail"]["thigh"]["status"] == "rong"
     assert evaluate(body, jeans, "quan_jean", style="wide")[0]["detail"]["thigh"]["status"] == "chat"
-
-
-def test_perim_circle():
-    assert abs(perim(1.0, 2.0) - 2 * 3.14159) < 0.05
-
-
-def test_mannequin_body_circumference_matches():
-    m = body_model(FULL)
-    chest = next(s for s in m["torso"] if s["name"] == "chest")
-    assert abs(perim(chest["b"] / chest["a"], chest["n"]) * chest["a"] - 92) < 0.5
-    assert m["z"]["crotch"] > m["z"]["knee"] > m["z"]["ankle"]
-
-
-def test_outfit_meshes_valid_and_garment_outside():
-    import numpy as np
-    m = body_model(FULL)
-    for top_cat, bot_cat in (("ao", "quan_jean"), ("so_mi", "jogger"), ("ao_ba_lo", "quan_short"),
-                             ("hoodie", "quan"), ("blazer", "quan_au"), ("polo", "quan_short")):
-        for ts in styles_for(top_cat):
-            bs = styles_for(bot_cat)[0]
-            top = {"cat": top_cat, "style": ts, "ez": ease_map(top_cat, ts, FULL), "color": "#000"}
-            bot = {"cat": bot_cat, "style": bs, "ez": ease_map(bot_cat, bs, FULL), "color": "#000"}
-            for name, mesh, _ in outfit_meshes(m, top, bot):
-                V, F, C = mesh.arrays()
-                assert np.isfinite(V).all() and F.max() < len(V) and len(F) > 100
-    ez = ease_map("ao", "regular", FULL, {"chest": 96})
-    assert ez["chest"][0] == 4 and ez["chest"][1] < 0      # S: chật ở ngực
 
 
 def test_df_to_hw():
@@ -295,3 +263,72 @@ def test_db_colors_outfits(tmp_path):
     assert get_setting(c, "skin_tone") == "lanh" and get_setting(c, "x", "d") == "d"
     delete_outfit(c, oid)
     assert list_outfits(c).empty
+
+
+# ---------- rà soát: các lỗi logic đã sửa ----------
+def test_brand_offset_only_circumference_and_scaled_for_shoes():
+    assert zone_offset("ao", "chest", -2) == -2 and zone_offset("ao", "sleeve", -2) == 0
+    assert zone_offset("quan_jean", "inseam", 3) == 0
+    assert zone_offset("giay", "foot_len", -4) == -1.0 and zone_offset("giay", "foot_width", -4) == 0
+    shoes = {"41": {"foot_len": 25.5}, "42": {"foot_len": 26.0}}
+    # hãng hay chật: -4 cm vòng ≈ -1 cm chiều dài giày → nên lên 42, không nhảy lố
+    r = evaluate({"foot_len": 25.5}, shoes, "giay", chart_type="body", offset=-4)
+    assert r[0]["size"] == "42"
+
+
+def test_partial_size_ranked_after_complete():
+    chart = {"M": {"chest": 100, "shoulder": 44}, "L": {"chest": 104}}   # L thiếu vai
+    res = evaluate(BODY, chart, "ao")
+    assert res[0]["size"] == "M" and res[1]["partial"]
+
+
+def test_stretch_does_not_relax_neck():
+    shirts = {"38": {"neck": 37, "chest": 102}}
+    body = {"neck": 38, "chest": 92}
+    assert evaluate(body, shirts, "so_mi", stretch=True)[0]["detail"]["neck"]["status"] == "chat"
+
+
+def test_size_verdict():
+    res = {r["size"]: r for r in evaluate(BODY, SHIRT, "ao")}
+    assert size_verdict(res["M"]) == "vua" and size_verdict(res["S"]) == "chat"
+    assert size_verdict(res["XL"]) == "rong" and size_verdict(None) == "na"
+
+
+def test_estimate_blends_measured_and_bmi():
+    full, est = estimate_missing({"height": 170, "chest": 104}, 65)    # ngực to, cân nặng vừa
+    assert "chest" not in est and 84 <= est["waist"] <= 88               # giữa 92 (ngực−12) và ~78.7 (BMI)
+
+
+def test_brand_offset_uses_prediction(tmp_path):
+    c = connect(tmp_path / "b.db"); init(c)
+    a = save_item(c, "ao", "Acme", "A", "", False, "garment", {"M": {"chest": 100}})
+    b = save_item(c, "ao", "Zeta", "B", "", False, "garment", {"M": {"chest": 100}})
+    add_feedback(c, a, "M", "chat", predicted="chat")     # app đã báo chật → đúng → không hiệu chỉnh
+    add_feedback(c, b, "M", "chat", predicted="vua")      # app báo vừa → sai → hãng nhỏ hơn
+    assert brand_offset(c, "acme", "ao") == (0.0, 1)
+    off, n = brand_offset(c, "zeta", "ao")
+    assert n == 1 and off < 0
+
+
+def test_seed_demo_not_duplicated(tmp_path):
+    from core.db import seed_demo
+    c = connect(tmp_path / "s.db"); init(c)
+    assert seed_demo(c) is True and seed_demo(c) is False
+    assert len(list_items(c)) == 7
+
+
+def test_old_feedback_table_migrates(tmp_path):
+    import sqlite3
+    p = tmp_path / "old.db"
+    raw = sqlite3.connect(p)
+    raw.execute("CREATE TABLE items(id INTEGER PRIMARY KEY, category TEXT NOT NULL, brand TEXT, name TEXT, "
+                "url TEXT, stretch INTEGER NOT NULL DEFAULT 0, chart_type TEXT NOT NULL DEFAULT 'garment', "
+                "note TEXT, created_at TEXT NOT NULL DEFAULT (date('now')))")
+    raw.execute("CREATE TABLE feedback(id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL, size TEXT NOT NULL, "
+                "result TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL DEFAULT (date('now')))")
+    raw.execute("INSERT INTO items(category, brand) VALUES ('ao', 'Old')")
+    raw.execute("INSERT INTO feedback(item_id, size, result) VALUES (1, 'M', 'rong')")
+    raw.commit(); raw.close()
+    c = connect(p); init(c)
+    off, n = brand_offset(c, "old", "ao")
+    assert n == 1 and off > 0                              # phản hồi cũ: coi như app đoán vừa
