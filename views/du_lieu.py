@@ -1,8 +1,7 @@
-from datetime import date
-
 import streamlit as st
 
 from core import state
+from core.config import today
 from core.style import card, card_title, page_header, render
 
 page_header("Dữ liệu & cài đặt", "Sao lưu, khôi phục và cấu hình tính năng scan bằng AI.")
@@ -11,14 +10,15 @@ left, right = st.columns(2, gap="medium")
 
 with left:
     with card("backup"):
-        card_title("Sao lưu", "Tải toàn bộ dữ liệu về một file .db. Nên sao lưu định kỳ.")
+        card_title("Sao lưu", "Tải toàn bộ dữ liệu về một file .json. Nên sao lưu định kỳ.")
         st.download_button("Tải file sao lưu", data=state.backup_bytes(), type="primary",
-                           file_name=f"bodyfit_{date.today():%Y%m%d}.db",
-                           mime="application/octet-stream", icon=":material/download:")
+                           file_name=f"bodyfit_{today():%Y%m%d}.json",
+                           mime="application/json", icon=":material/download:")
     st.write("")
     with card("restore"):
-        card_title("Khôi phục", "Ghi đè toàn bộ dữ liệu hiện tại bằng một file sao lưu.")
-        up = st.file_uploader("File .db", type=["db"], label_visibility="collapsed")
+        card_title("Khôi phục", "Ghi đè toàn bộ dữ liệu hiện tại bằng file sao lưu .json, hoặc file "
+                                "data/body.db của bản chạy trên máy (để chuyển dữ liệu lên máy chủ).")
+        up = st.file_uploader("File sao lưu", type=["json", "db"], label_visibility="collapsed")
         if up is not None:
             st.warning("Khôi phục sẽ ghi đè toàn bộ dữ liệu hiện tại.")
             sure = st.checkbox("Tôi đã hiểu, ghi đè dữ liệu hiện tại", key="dl_sure")
@@ -39,12 +39,12 @@ with right:
         else:
             st.info("Chưa có khoá Gemini.", icon=":material/info:")
             render("""<div class="bf-card-sub">1. Lấy khoá miễn phí tại aistudio.google.com/apikey<br>
-                      2. Tạo file <code>.streamlit/secrets.toml</code> (copy từ file .example)<br>
-                      3. Dán <code>GEMINI_KEY = "khoá-của-bạn"</code> rồi chạy lại app</div>""")
+                      2. Trên máy: thêm <code>GEMINI_KEY = "..."</code> vào <code>.streamlit/secrets.toml</code>; trên Render: thêm biến môi trường <code>GEMINI_KEY</code><br>
+                      3. Khởi động lại app</div>""")
     st.write("")
     with card("info"):
         card_title("Thông tin")
-        render(f"""<div class="bf-row"><span>Nơi lưu dữ liệu</span><b>data/body.db</b></div>
+        render(f"""<div class="bf-row"><span>Nơi lưu dữ liệu</span><b>{state.storage_label()}</b></div>
                    <div class="bf-row"><span>Số lần đo</span><b>{len(state.sessions())}</b></div>
                    <div class="bf-row"><span>Món trong tủ đồ</span><b>{len(state.items())}</b></div>""")
         st.write("")

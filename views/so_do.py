@@ -1,10 +1,8 @@
-from datetime import date
-
 import pandas as pd
 import streamlit as st
 
 from core import state
-from core.config import FINE_STEP, GROUPS, PLAUSIBLE, ZONE_LABEL, ZONES
+from core.config import today, FINE_STEP, GROUPS, PLAUSIBLE, ZONE_LABEL, ZONES
 from core.style import card, card_title, group_label, page_header
 
 page_header("Số đo cơ thể", "Ghi lại số đo mỗi lần đo để theo dõi thay đổi và gợi ý size chính xác.")
@@ -26,7 +24,7 @@ with tab_new:
     with st.form("new_session"):          # form: chỉ chạy lại khi bấm Lưu
         group_label("Thông tin chung")
         c1, c2, c3 = st.columns(3)
-        d = c1.date_input("Ngày đo", value=date.today(), max_value=date.today(), format="DD/MM/YYYY")
+        d = c1.date_input("Ngày đo", value=today(), max_value=today(), format="DD/MM/YYYY")
         w = c2.number_input("Cân nặng (kg)", 0.0, 300.0, float(last_w or 0.0), 0.1, format="%.1f")
         values = {}
         for k, label, _, _, guide in (z for z in ZONES if z[2] == "Chung"):

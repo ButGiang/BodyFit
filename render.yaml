@@ -1,0 +1,22 @@
+# Render Blueprint: New + → Blueprint → chọn repo BodyFit
+services:
+  - type: web
+    name: bodyfit
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: pip install -r requirements.txt
+    startCommand: streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true
+    healthCheckPath: /_stcore/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: DATABASE_URL          # chuỗi kết nối Neon (postgresql://...sslmode=require)
+        sync: false
+      - key: APP_USER              # tên đăng nhập
+        sync: false
+      - key: APP_PASSWORD_HASH     # tạo bằng: python scripts/hash_password.py
+        sync: false
+      - key: GEMINI_KEY            # tuỳ chọn: bật scan bảng size
+        sync: false

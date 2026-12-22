@@ -25,6 +25,14 @@ button, li, td, th, h1, h2, h3, h4, h5, [data-testid="stMarkdownContainer"]{
 [data-testid="stSidebarNav"] a[aria-current="page"] span{color:var(--bf-primary);font-weight:600;}
 [data-testid="stNavSectionHeader"]{text-transform:uppercase;font-size:.7rem;letter-spacing:.08em;color:var(--bf-muted);}
 
+/* Hàng thẻ cao bằng nhau (container key bắt đầu bằng eqrow) */
+[class*="st-key-eqrow"] [data-testid="stHorizontalBlock"]{align-items:stretch;}
+[class*="st-key-eqrow"] [data-testid="stColumn"] > div,
+[class*="st-key-eqrow"] [data-testid="stColumn"] > div > [data-testid="stVerticalBlock"],
+[class*="st-key-eqrow"] [data-testid="stColumn"] > [data-testid="stVerticalBlock"]{height:100%;}
+[class*="st-key-eqrow"] [data-testid="stColumn"] [class*="st-key-card"]{height:100%;box-sizing:border-box;}
+@media (max-width:640px){[class*="st-key-eqrow"] [data-testid="stColumn"] [class*="st-key-card"]{height:auto;}}
+
 /* Thẻ (container có key bắt đầu bằng card) */
 [class*="st-key-card"]{background:var(--bf-card);border:1px solid var(--bf-line);border-radius:18px;
   padding:1.25rem 1.35rem;box-shadow:var(--bf-shadow);}
@@ -47,6 +55,8 @@ button[kind="primary"]:hover, [data-testid="stBaseButton-primary"]:hover{filter:
 [data-testid="stTabs"] [data-baseweb="tab-list"]{gap:.25rem;}
 [data-testid="stTabs"] button[data-baseweb="tab"]{padding:.5rem .9rem;font-weight:600;}
 [data-testid="stAlert"]{border-radius:12px;}
+/* Ẩn gợi ý mặc định 'Press Enter to submit form' của ô nhập trong form */
+[data-testid="InputInstructions"]{display:none !important;}
 
 /* Tiêu đề trang */
 .bf-hero{margin:0 0 1.6rem;}

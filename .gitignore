@@ -3,3 +3,7 @@ __pycache__/
 .pytest_cache/
 data/
 .streamlit/secrets.toml
+*.db
+*.db-wal
+*.db-shm
+bodyfit_*.json

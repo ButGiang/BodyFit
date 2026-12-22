@@ -1,9 +1,14 @@
-"""Cầu nối Streamlit ↔ db: một kết nối dùng chung, cache dữ liệu đọc, xoá cache khi ghi."""
+"""Cầu nối Streamlit ↔ db: một kết nối dùng chung, cache dữ liệu đọc, xoá cache khi ghi.
+
+Có DATABASE_URL (secrets.toml hoặc biến môi trường) → PostgreSQL, không có → SQLite data/body.db.
+"""
 import os
+import time
 from pathlib import Path
 
 import streamlit as st
 
+from . import auth
 from . import db
 from . import scan as scan_core
 
@@ -11,12 +16,69 @@ ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = ROOT / "data" / "body.db"
 
 
-@st.cache_resource
+def _secret(name, default=None):
+    try:
+        v = st.secrets.get(name)
+    except Exception:          # chưa có file secrets.toml
+        v = None
+    return v or os.environ.get(name) or default
+
+
+@st.cache_resource(show_spinner="Đang kết nối tới cơ sở dữ liệu…")
 def conn():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    c = db.connect(DB_PATH)
+    url = _secret("DATABASE_URL")
+    if url:
+        c = db.connect(url)
+    else:
+        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        c = db.connect(DB_PATH)
     db.init(c)
     return c
+
+
+def storage_label():
+    return db.storage_label(conn())
+
+
+def is_remote():
+    return bool(_secret("DATABASE_URL"))
+
+
+# ---------- đăng nhập ----------
+def login_mode():
+    """'on' khi đã cấu hình APP_USER + APP_PASSWORD_HASH; 'off' khi chạy trên máy không cấu hình;
+    'misconfigured' khi chạy với CSDL online mà chưa cấu hình đăng nhập (chặn để không lộ dữ liệu)."""
+    if _secret("APP_USER") and _secret("APP_PASSWORD_HASH"):
+        return "on"
+    return "misconfigured" if is_remote() or _secret("REQUIRE_LOGIN") else "off"
+
+
+@st.cache_resource
+def _login_guard():
+    return {"fails": []}           # dùng chung mọi phiên: chống dò mật khẩu bằng cách tải lại trang
+
+
+LOCK_AFTER, LOCK_WINDOW, LOCK_SECONDS = 8, 600, 300
+
+
+def login_locked_for():
+    g = _login_guard()
+    now = time.time()
+    g["fails"] = [t for t in g["fails"] if now - t < LOCK_WINDOW]
+    if len(g["fails"]) >= LOCK_AFTER:
+        return max(0, int(g["fails"][-1] + LOCK_SECONDS - now))
+    return 0
+
+
+def check_login(username, password):
+    ok = auth.check_login(username, password, _secret("APP_USER"), _secret("APP_PASSWORD_HASH"))
+    g = _login_guard()
+    if ok:
+        g["fails"] = []
+    else:
+        g["fails"].append(time.time())
+        time.sleep(1)
+    return ok
 
 
 # ---------- đọc (có cache) ----------
@@ -131,13 +193,6 @@ def backup_bytes():
 
 
 # ---------- scan ----------
-def _secret(name, default=None):
-    try:
-        return st.secrets.get(name) or os.environ.get(name) or default
-    except Exception:          # chưa có file secrets.toml
-        return os.environ.get(name) or default
-
-
 def api_key():
     return _secret("GEMINI_KEY") or _secret("GEMINI_API_KEY")
 

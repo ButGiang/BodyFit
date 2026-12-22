@@ -1,14 +1,22 @@
 """Cấu hình: vùng đo, loại đồ, kiểu dáng, độ dư (ease). Chỉnh số ở đây, không cần sửa logic.
 Thông số theo dáng nam."""
+from datetime import datetime, timedelta, timezone
+
+VN_TZ = timezone(timedelta(hours=7))     # máy chủ (Render) chạy giờ UTC → luôn tính ngày theo giờ VN
+
+
+def today():
+    return datetime.now(VN_TZ).date()
+
 
 # ---------- Vùng đo ----------
 # key, nhãn, nhóm, kiểu ('circ' = số đo vòng, 'len' = số đo dài), hướng dẫn đo
 ZONES = [
     ("height", "Chiều cao", "Chung", "len", "Đứng thẳng, không mang giày, đo từ gót đến đỉnh đầu."),
     ("neck", "Vòng cổ", "Thân trên", "circ", "Đo quanh chân cổ, chừa 1 ngón tay."),
-    ("shoulder", "Rộng vai", "Thân trên", "len", "Từ đầu xương vai trái sang đầu xương vai phải, vòng qua sau gáy."),
+    ("shoulder", "Rộng vai", "Thân trên", "len", "Đo thẳng, căng thước qua lưng giữa hai mỏm xương ở đầu vai. Không ôm theo cơ vai."),
     ("chest", "Vòng ngực", "Thân trên", "circ", "Đo ngang chỗ nở nhất của ngực, thước song song mặt đất, thở bình thường."),
-    ("waist", "Vòng eo", "Thân trên", "circ", "Đo quanh chỗ nhỏ nhất của eo (thường trên rốn 2–3 cm)."),
+    ("waist", "Vòng eo", "Thân trên", "circ", "Đo ngang rốn hoặc chỗ cạp quần bạn hay mặc, bụng thả lỏng, không hóp."),
     ("sleeve", "Dài tay", "Thân trên", "len", "Từ đầu vai đến cổ tay, tay thả lỏng."),
     ("bicep", "Vòng bắp tay", "Thân trên", "circ", "Đo quanh chỗ to nhất của bắp tay, tay thả lỏng."),
     ("torso", "Dài thân", "Thân trên", "len", "Từ chân cổ sau đến ngang hông (chỗ bạn muốn gấu áo chạm tới)."),
@@ -21,6 +29,39 @@ ZONES = [
     ("foot_len", "Dài bàn chân", "Bàn chân", "len", "Đặt chân lên giấy, đánh dấu gót và ngón dài nhất. Đo cả 2 chân, lấy số lớn, nên đo buổi chiều."),
     ("foot_width", "Ngang bàn chân", "Bàn chân", "len", "Đo chỗ rộng nhất của bàn chân."),
 ]
+# Mô tả từng vùng đo (hiện trong tooltip của hình người): (là gì, đo thế nào)
+ZONE_DESC = {
+    "height": ("Chiều cao toàn thân, từ gót chân đến đỉnh đầu.",
+               "Đứng thẳng sát tường, không mang giày, mắt nhìn thẳng."),
+    "neck": ("Một vòng quanh chân cổ, chỗ cổ áo sơ mi ôm vào.",
+             "Thước vừa khít, chừa 1 ngón tay. Dùng cho cổ áo sơ mi."),
+    "shoulder": ("Khoảng cách thẳng giữa hai mỏm xương ở đầu vai, đo phía sau lưng.",
+                 "Căng thước, không ôm theo cơ vai. Quyết định đường may vai áo."),
+    "chest": ("Một vòng quanh ngực, ngang chỗ nở nhất (ngang núm ngực).",
+              "Thước đi qua cơ lưng phía sau, song song mặt đất, thở ra bình thường."),
+    "waist": ("Một vòng quanh bụng, ngang rốn hoặc chỗ cạp quần hay mặc.",
+              "Bụng thả lỏng, không hóp. Quan trọng nhất khi chọn quần."),
+    "sleeve": ("Chiều dài cánh tay, từ mỏm xương vai đến xương cổ tay.",
+               "Tay buông xuôi, hơi cong. Dùng cho áo dài tay, sơ mi, áo khoác."),
+    "bicep": ("Một vòng quanh bắp tay, chỗ to nhất giữa vai và khuỷu.",
+              "Tay thả lỏng, không gồng. Quyết định tay áo thun có bị bó không."),
+    "torso": ("Chiều dài thân, từ đốt xương nhô ở gáy xuống chỗ muốn gấu áo chạm tới.",
+              "Thường ngang hông hoặc giữa mông. So với chiều dài áo trên bảng size."),
+    "hip": ("Một vòng quanh mông, ngang chỗ nở nhất.",
+            "Đứng khép chân, thước song song mặt đất. Dùng cho quần."),
+    "thigh": ("Một vòng quanh đùi, chỗ to nhất sát háng.",
+              "Khoảng 2–3 cm dưới đáy quần, không gồng đùi. Quyết định ống quần có bó không."),
+    "knee": ("Một vòng quanh giữa đầu gối.", "Chân đứng thẳng, thả lỏng."),
+    "calf": ("Một vòng quanh bắp chân, chỗ to nhất.", "Đứng thẳng, dồn đều trọng lượng lên hai chân."),
+    "inseam": ("Chiều dài mặt trong chân, từ đáy háng xuống mắt cá chân.",
+               "Quyết định độ dài ống quần (có phải lên gấu không)."),
+    "outseam": ("Chiều dài mặt ngoài chân, từ cạp quần ở eo xuống mắt cá chân.",
+                "Đo bên hông, từ đúng chỗ đã đo vòng eo."),
+    "foot_len": ("Chiều dài bàn chân, từ gót đến đầu ngón dài nhất.",
+                 "Đứng trên giấy, gót sát tường, đo buổi chiều, lấy chân dài hơn. Quyết định size giày."),
+    "foot_width": ("Chiều ngang bàn chân, chỗ rộng nhất (khớp ngón cái – ngón út).",
+                   "Đứng trên giấy, đánh dấu hai mép rồi đo. Dùng cho người chân bè."),
+}
 ZONE_LABEL = {z[0]: z[1] for z in ZONES}
 ZONE_KIND = {z[0]: z[3] for z in ZONES}
 ZONE_GUIDE = {z[0]: z[4] for z in ZONES}

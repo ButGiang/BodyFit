@@ -332,3 +332,109 @@ def test_old_feedback_table_migrates(tmp_path):
     c = connect(p); init(c)
     off, n = brand_offset(c, "old", "ao")
     assert n == 1 and off > 0                              # phản hồi cũ: coi như app đoán vừa
+
+
+# ---------- hình người 2D ----------
+def test_body_figure_html():
+    from core.figure import ZDEF, body_figure_html
+    from core.config import ZONES
+    assert set(ZDEF) == {z[0] for z in ZONES}                   # mọi vùng đo đều có trên hình
+    html = body_figure_html({"chest": 92, "height": 163}, {"waist": 78.7})
+    assert html.count('class="z z-') == len(ZDEF)
+    assert "92 cm" in html and "≈ 78.7 cm" in html and "Chưa đo" in html
+    assert ".stApp:has(.zc-chest:hover)" in html
+    assert html.count('class="bf-tip2 tip-') == len(ZDEF)
+    assert "Một vòng quanh ngực" in html and ".tip-chest{" not in html
+    from core.config import ZONE_DESC
+    assert set(ZONE_DESC) == set(ZDEF)
+    from core.figure import chip_tip
+    ct = chip_tip("calf", {}, {"calf": 38.3})
+    assert 'class="bf-ctip"' in ct and "≈ 38.3 cm" in ct and "bắp chân" in ct
+    assert ".stApp:has(.zc-calf:hover) .tip-calf" not in html   # rê ô danh sách không bật tooltip trên hình
+
+
+# ---------- lưu trữ SQLite / PostgreSQL, sao lưu JSON, đăng nhập ----------
+def test_to_pg_translation():
+    from core.db import to_pg
+    q = to_pg("SELECT GROUP_CONCAT(a || ':' || b, ', ') FROM t WHERE x = ? AND y = ?")
+    assert q == "SELECT string_agg(a || ':' || b, ', ') FROM t WHERE x = %s AND y = %s"
+    assert to_pg("SELECT '5%'") == "SELECT '5%%'"
+
+
+def _schema_tables(text):
+    import re
+    out = {}
+    for name, body in re.findall(r"CREATE TABLE IF NOT EXISTS (\w+) \((.*?)\n\);", text, flags=re.S):
+        cols = {l.strip().split()[0] for l in body.splitlines()
+                if l.strip() and not l.strip().startswith(("PRIMARY KEY", "--"))}
+        out[name] = cols
+    return out
+
+
+def test_pg_schema_matches_sqlite():
+    from core.db import SCHEMA
+    a = _schema_tables(SCHEMA["sqlite"].read_text("utf-8"))
+    b = _schema_tables(SCHEMA["pg"].read_text("utf-8"))
+    assert a == b and len(a) == 10
+
+
+def test_json_backup_roundtrip(tmp_path):
+    from core.db import seed_demo, list_outfits, get_setting, set_setting, save_outfit, add_feedback, sessions
+    import json
+    c = connect(tmp_path / "a.db"); init(c); seed_demo(c)
+    iid = int(list_items(c)["id"].iloc[0])
+    add_feedback(c, iid, "41", "vua", predicted="vua")
+    save_outfit(c, "Đi làm", "Đi làm", "", 9.0, {"inner": {"id": iid, "cat": "polo", "c1": "#FFFFFF"}})
+    set_setting(c, "skin_tone", "am")
+    data = backup_bytes(c)
+    obj = json.loads(data)
+    assert obj["app"] == "BodyFit" and len(obj["tables"]["items"]) == 7
+    c2 = connect(tmp_path / "b.db"); init(c2); seed_demo(c2); restore(c2, data)
+    assert len(list_items(c2)) == 7 and len(list_outfits(c2)) == 1
+    assert get_setting(c2, "skin_tone") == "am"
+    new_id = save_item(c2, "ao", "X", "Y", "", False, "garment", {"M": {"chest": 100}})
+    assert new_id > max(r["id"] for r in obj["tables"]["items"])      # id tiếp tục sau dữ liệu khôi phục
+
+
+def test_restore_from_old_sqlite_file(tmp_path):
+    import sqlite3
+    p = tmp_path / "old.db"
+    raw = sqlite3.connect(p)
+    raw.executescript("""
+      CREATE TABLE sessions(id INTEGER PRIMARY KEY, measured_at TEXT, weight REAL, note TEXT);
+      CREATE TABLE body_values(session_id INTEGER, zone TEXT, value_cm REAL);
+      CREATE TABLE items(id INTEGER PRIMARY KEY, category TEXT, brand TEXT, name TEXT, url TEXT,
+                         stretch INTEGER, chart_type TEXT, note TEXT, created_at TEXT);
+      CREATE TABLE chart_values(item_id INTEGER, size TEXT, pos INTEGER, zone TEXT, value_cm REAL);
+      INSERT INTO sessions VALUES (1, '2026-12-22', 63, 'cũ');
+      INSERT INTO body_values VALUES (1, 'height', 163), (1, 'hip', 96);
+      INSERT INTO items VALUES (5, 'ao', 'Old', 'Tee', NULL, 0, 'garment', NULL, '2026-12-01');
+      INSERT INTO chart_values VALUES (5, 'M', 0, 'chest', 100);""")
+    raw.commit(); raw.close()
+    c = connect(tmp_path / "new.db"); init(c)
+    restore(c, p.read_bytes())
+    assert {z: v for z, v, _ in latest_values(c)} == {"height": 163, "hip": 96}
+    assert get_chart(c, 5) == {"M": {"chest": 100}}
+    try:
+        restore(c, b"not a backup")
+        assert False
+    except ValueError:
+        pass
+
+
+def test_numpy_ids_accepted(tmp_path):
+    import numpy as np
+    from core.db import get_item
+    c = connect(tmp_path / "n.db"); init(c)
+    iid = save_item(c, "ao", "A", "B", "", False, "garment", {"M": {"chest": 100}})
+    assert get_item(c, np.int64(iid))["name"] == "B"
+
+
+def test_auth():
+    from core.auth import check_login, hash_password, verify_password
+    h = hash_password("mat-khau-123", iterations=1000)
+    assert h.startswith("pbkdf2_sha256$1000$") and verify_password("mat-khau-123", h)
+    assert not verify_password("sai", h) and not verify_password("x", "rác") and not verify_password("x", None)
+    assert check_login(" Giang ", "mat-khau-123", "giang", h)
+    assert not check_login("khac", "mat-khau-123", "giang", h) and not check_login("giang", "x", "giang", h)
+    assert not check_login("", "mat-khau-123", "", h)

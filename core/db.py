@@ -1,97 +1,258 @@
-"""Lớp SQLite thuần (không phụ thuộc Streamlit). Mọi truy vấn dùng tham số '?'."""
+"""Lớp lưu trữ: SQLite (chạy trên máy) hoặc PostgreSQL (khi có DATABASE_URL). Không phụ thuộc Streamlit.
+
+SQL viết một lần theo cú pháp chung với tham số '?'. Với Postgres tự đổi '?' → '%s'
+và GROUP_CONCAT → string_agg (xem to_pg).
+"""
+import json
 import os
-import shutil
 import sqlite3
 import tempfile
 import threading
-from datetime import date
+import time
+from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 
-from .config import ZONES
+from .config import VN_TZ, ZONES, today
 
-SCHEMA = Path(__file__).with_name("schema.sql")
-_LOCK = threading.RLock()          # Streamlit chạy nhiều luồng → khoá khi dùng chung kết nối
+HERE = Path(__file__).parent
+SCHEMA = {"sqlite": HERE / "schema.sql", "pg": HERE / "schema_pg.sql"}
 FEEDBACK_SCORE = {"chat": -2.0, "vua": 0.0, "rong": 2.0}
+# Thứ tự bảng theo khoá ngoại (cha trước, con sau) — dùng cho sao lưu / khôi phục
+TABLES = ["sessions", "body_values", "items", "chart_values", "chart_ranges", "feedback",
+          "outfits", "outfit_layers", "settings"]
+ID_TABLES = ["sessions", "items", "feedback", "outfits"]
+IDLE_PING = 60            # giây: lâu không dùng thì kiểm tra lại kết nối Postgres (Neon tự ngắt khi rảnh)
 
 
-# ---------- kết nối ----------
-def connect(path):
-    c = sqlite3.connect(str(path), check_same_thread=False)
-    c.execute("PRAGMA foreign_keys = ON")
-    c.execute("PRAGMA journal_mode = WAL")
-    c.execute("PRAGMA synchronous = NORMAL")
-    return c
+def to_pg(sql):
+    return sql.replace("%", "%%").replace("?", "%s").replace("GROUP_CONCAT(", "string_agg(")
+
+
+def _py(v):
+    """numpy int64/float64 → kiểu Python (psycopg và sqlite3 không nhận kiểu numpy)."""
+    if v is None or isinstance(v, (str, bytes, int, float)):
+        return v
+    return v.item() if hasattr(v, "item") else v
+
+
+def _params(p):
+    return tuple(_py(v) for v in p)
+
+
+class DB:
+    def __init__(self, target):
+        t = str(target)
+        self.kind = "pg" if t.startswith(("postgres://", "postgresql://")) else "sqlite"
+        self.target = t
+        self.lock = threading.RLock()
+        self._raw = None
+        self._last = 0.0
+        self._open()
+
+    # ----- kết nối -----
+    def _open(self):
+        if self.kind == "pg":
+            import psycopg
+            # prepare_threshold=None: tương thích PgBouncer / pooled connection của Neon
+            self._raw = psycopg.connect(self.target, autocommit=True, prepare_threshold=None,
+                                        connect_timeout=8)
+        else:
+            c = sqlite3.connect(self.target, check_same_thread=False, isolation_level=None)
+            c.execute("PRAGMA foreign_keys = ON")
+            c.execute("PRAGMA journal_mode = WAL")
+            c.execute("PRAGMA synchronous = NORMAL")
+            self._raw = c
+        self._last = time.monotonic()
+
+    def _conn_error(self, e):
+        if self.kind != "pg":
+            return False
+        import psycopg
+        return isinstance(e, (psycopg.OperationalError, psycopg.InterfaceError))
+
+    def _alive(self):
+        if self.kind != "pg":
+            return
+        r = self._raw
+        if r.closed or r.broken or time.monotonic() - self._last > IDLE_PING:
+            try:
+                if r.closed or r.broken:
+                    raise ConnectionError
+                r.execute("SELECT 1")
+            except Exception:
+                try:
+                    r.close()
+                except Exception:
+                    pass
+                self._open()
+
+    def sql(self, q):
+        return to_pg(q) if self.kind == "pg" else q
+
+    def close(self):
+        try:
+            self._raw.close()
+        except Exception:
+            pass
+
+    # ----- đọc -----
+    def query(self, q, params=()):
+        """(rows, cột). Tự kết nối lại một lần nếu Postgres bị ngắt."""
+        with self.lock:
+            for attempt in (0, 1):
+                try:
+                    self._alive()
+                    cur = self._raw.execute(self.sql(q), _params(params))
+                    rows = cur.fetchall() if cur.description else []
+                    cols = [d[0] for d in cur.description] if cur.description else []
+                    self._last = time.monotonic()
+                    return rows, cols
+                except Exception as e:
+                    if attempt or not self._conn_error(e):
+                        raise
+                    self._open()
+
+    def rows(self, q, params=()):
+        return self.query(q, params)[0]
+
+    def df(self, q, params=()):
+        rows, cols = self.query(q, params)
+        return pd.DataFrame([tuple(r) for r in rows], columns=cols)
+
+    def one(self, q, params=()):
+        rows, cols = self.query(q, params)
+        return dict(zip(cols, rows[0])) if rows else None
+
+    def columns(self, table):
+        if self.kind == "pg":
+            return {r[0] for r in self.rows(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema = current_schema() AND table_name = ?", (table,))}
+        return {r[1] for r in self.rows(f"PRAGMA table_info({table})")}
+
+    # ----- ghi (giao dịch) -----
+    @contextmanager
+    def tx(self):
+        with self.lock:
+            self._alive()
+            if self.kind == "pg":
+                with self._raw.transaction():
+                    yield _Tx(self)
+            else:
+                self._raw.execute("BEGIN")
+                try:
+                    yield _Tx(self)
+                except BaseException:
+                    self._raw.execute("ROLLBACK")
+                    raise
+                self._raw.execute("COMMIT")
+            self._last = time.monotonic()
+
+
+class _Tx:
+    def __init__(self, db):
+        self.db = db
+
+    def execute(self, q, params=()):
+        return self.db._raw.execute(self.db.sql(q), _params(params))
+
+    def executemany(self, q, seq):
+        seq = [_params(p) for p in seq]
+        if not seq:
+            return
+        if self.db.kind == "pg":
+            with self.db._raw.cursor() as cur:
+                cur.executemany(self.db.sql(q), seq)
+        else:
+            self.db._raw.executemany(q, seq)
+
+    def insert(self, q, params=()):
+        """INSERT và trả về id vừa tạo."""
+        if self.db.kind == "pg":
+            return self.execute(q + " RETURNING id", params).fetchone()[0]
+        return self.execute(q, params).lastrowid
+
+
+def connect(target):
+    return DB(target)
+
+
+def _statements(script):
+    out = []
+    for chunk in script.split(";"):
+        body = "\n".join(l for l in chunk.splitlines() if not l.strip().startswith("--")).strip()
+        if body:
+            out.append(body)
+    return out
 
 
 def init(c):
-    with _LOCK:
-        c.executescript(SCHEMA.read_text("utf-8"))
-        # Nâng cấp CSDL cũ: thêm cột mới nếu chưa có (dữ liệu cũ giữ nguyên)
-        cols = {r[1] for r in c.execute("PRAGMA table_info(items)")}
+    with c.tx() as t:
+        for s in _statements(SCHEMA[c.kind].read_text("utf-8")):
+            t.execute(s)
+    # Nâng cấp CSDL cũ: thêm cột mới nếu chưa có (dữ liệu cũ giữ nguyên)
+    items_cols, fb_cols = c.columns("items"), c.columns("feedback")
+    with c.tx() as t:
         for col in ("style", "color1", "color2"):
-            if col not in cols:
-                c.execute(f"ALTER TABLE items ADD COLUMN {col} TEXT")
-        fcols = {r[1] for r in c.execute("PRAGMA table_info(feedback)")}
-        if "predicted" not in fcols:
-            c.execute("ALTER TABLE feedback ADD COLUMN predicted TEXT")
-        with c:
-            c.executemany(
-                """INSERT INTO zones(key, label, grp, kind, guide, sort) VALUES (?,?,?,?,?,?)
-                   ON CONFLICT(key) DO UPDATE SET label=excluded.label, grp=excluded.grp,
-                   kind=excluded.kind, guide=excluded.guide, sort=excluded.sort""",
-                [(k, l, g, kd, gd, i) for i, (k, l, g, kd, gd) in enumerate(ZONES)])
+            if col not in items_cols:
+                t.execute(f"ALTER TABLE items ADD COLUMN {col} TEXT")
+        if "predicted" not in fb_cols:
+            t.execute("ALTER TABLE feedback ADD COLUMN predicted TEXT")
+        t.executemany(
+            """INSERT INTO zones(key, label, grp, kind, guide, sort) VALUES (?,?,?,?,?,?)
+               ON CONFLICT(key) DO UPDATE SET label=excluded.label, grp=excluded.grp,
+               kind=excluded.kind, guide=excluded.guide, sort=excluded.sort""",
+            [(k, l, g, kd, gd, i) for i, (k, l, g, kd, gd) in enumerate(ZONES)])
 
 
-def _rows(c, sql, params=()):
-    with _LOCK:
-        return c.execute(sql, params).fetchall()
-
-
-def _df(c, sql, params=()):
-    with _LOCK:
-        return pd.read_sql_query(sql, c, params=params)
+def storage_label(c):
+    if c.kind == "pg":
+        from urllib.parse import urlparse
+        u = urlparse(c.target)
+        return f"PostgreSQL · {u.hostname or '?'} / {(u.path or '/').lstrip('/') or 'postgres'}"
+    return f"SQLite · {Path(c.target).name}"
 
 
 # ---------- số đo cơ thể ----------
 def save_session(c, measured_at, weight, values, note=""):
-    with _LOCK, c:
-        cur = c.execute("INSERT INTO sessions(measured_at, weight, note) VALUES (?,?,?)",
-                        (measured_at, weight or None, note or None))
-        sid = cur.lastrowid
-        c.executemany("INSERT INTO body_values(session_id, zone, value_cm) VALUES (?,?,?)",
+    with c.tx() as t:
+        sid = t.insert("INSERT INTO sessions(measured_at, weight, note) VALUES (?,?,?)",
+                       (measured_at, weight or None, note or None))
+        t.executemany("INSERT INTO body_values(session_id, zone, value_cm) VALUES (?,?,?)",
                       [(sid, z, float(v)) for z, v in values.items() if v])
     return sid
 
 
 def delete_session(c, sid):
-    with _LOCK, c:
-        c.execute("DELETE FROM sessions WHERE id = ?", (sid,))
+    with c.tx() as t:
+        t.execute("DELETE FROM sessions WHERE id = ?", (sid,))
 
 
 def latest_values(c):
     """Giá trị mới nhất của từng vùng (kể cả khi lần đo gần nhất không đo đủ)."""
-    return _rows(c, """
+    return [tuple(r) for r in c.rows("""
         SELECT zone, value_cm, measured_at FROM (
           SELECT bv.zone, bv.value_cm, s.measured_at,
                  ROW_NUMBER() OVER (PARTITION BY bv.zone
                                     ORDER BY s.measured_at DESC, s.id DESC) AS rn
-          FROM body_values bv JOIN sessions s ON s.id = bv.session_id)
-        WHERE rn = 1""")
+          FROM body_values bv JOIN sessions s ON s.id = bv.session_id) AS t
+        WHERE rn = 1""")]
 
 
 def weights(c):
-    return _df(c, """SELECT measured_at, weight FROM sessions
-                     WHERE weight IS NOT NULL ORDER BY measured_at, id""")
+    return c.df("""SELECT measured_at, weight FROM sessions
+                   WHERE weight IS NOT NULL ORDER BY measured_at, id""")
 
 
 def sessions(c):
-    return _df(c, "SELECT id, measured_at, weight, note FROM sessions ORDER BY measured_at DESC, id DESC")
+    return c.df("SELECT id, measured_at, weight, note FROM sessions ORDER BY measured_at DESC, id DESC")
 
 
 def body_long(c):
-    return _df(c, "SELECT session_id, zone, value_cm FROM body_values")
+    return c.df("SELECT session_id, zone, value_cm FROM body_values")
 
 
 # ---------- đồ / bảng size ----------
@@ -99,19 +260,17 @@ def save_item(c, category, brand, name, url, stretch, chart_type, chart, note=""
               style=None, color1=None, color2=None):
     hw = hw or {}
     order = list(dict.fromkeys([*chart, *hw]))
-    with _LOCK, c:
-        cur = c.execute(
+    with c.tx() as t:
+        iid = t.insert(
             """INSERT INTO items(category, brand, name, url, stretch, chart_type, note, style,
                                  color1, color2)
                VALUES (?,?,?,?,?,?,?,?,?,?)""",
             (category, brand or None, name or None, url or None, int(bool(stretch)),
              chart_type, note or None, style or None, color1 or None, color2 or None))
-        iid = cur.lastrowid
-        c.executemany(
+        t.executemany(
             "INSERT INTO chart_values(item_id, size, pos, zone, value_cm) VALUES (?,?,?,?,?)",
-            [(iid, size, order.index(size), z, v) for size, zs in chart.items()
-             for z, v in zs.items()])
-        c.executemany(
+            [(iid, size, order.index(size), z, v) for size, zs in chart.items() for z, v in zs.items()])
+        t.executemany(
             "INSERT INTO chart_ranges(item_id, size, pos, metric, lo, hi) VALUES (?,?,?,?,?,?)",
             [(iid, size, order.index(size), m, lo, hi) for size, r in hw.items()
              for m, (lo, hi) in r.items()])
@@ -119,7 +278,7 @@ def save_item(c, category, brand, name, url, stretch, chart_type, chart, note=""
 
 
 def list_items(c):
-    return _df(c, """
+    return c.df("""
         SELECT i.id, i.category, i.brand, i.name, i.url, i.chart_type, i.stretch, i.style, i.created_at,
                i.color1, i.color2,
                (SELECT GROUP_CONCAT(f.size || ':' || f.result, ', ')
@@ -128,43 +287,40 @@ def list_items(c):
 
 
 def get_item(c, iid):
-    with _LOCK:
-        cur = c.execute("SELECT * FROM items WHERE id = ?", (iid,))
-        row = cur.fetchone()
-        return dict(zip([d[0] for d in cur.description], row)) if row else None
+    return c.one("SELECT * FROM items WHERE id = ?", (iid,))
 
 
 def get_chart(c, iid):
     chart = {}
-    for size, z, v in _rows(c, """SELECT size, zone, value_cm FROM chart_values
-                                  WHERE item_id = ? ORDER BY pos, size""", (iid,)):
+    for size, z, v in c.rows("""SELECT size, zone, value_cm FROM chart_values
+                                WHERE item_id = ? ORDER BY pos, size""", (iid,)):
         chart.setdefault(size, {})[z] = v
     return chart
 
 
 def get_hw(c, iid):
     hw = {}
-    for size, m, lo, hi in _rows(c, """SELECT size, metric, lo, hi FROM chart_ranges
-                                      WHERE item_id = ? ORDER BY pos, size""", (iid,)):
+    for size, m, lo, hi in c.rows("""SELECT size, metric, lo, hi FROM chart_ranges
+                                    WHERE item_id = ? ORDER BY pos, size""", (iid,)):
         hw.setdefault(size, {})[m] = (lo, hi)
     return hw
 
 
 def delete_item(c, iid):
-    with _LOCK, c:
-        c.execute("DELETE FROM items WHERE id = ?", (iid,))
+    with c.tx() as t:
+        t.execute("DELETE FROM items WHERE id = ?", (iid,))
 
 
 def add_feedback(c, item_id, size, result, note="", predicted=None):
     predicted = predicted if predicted in FEEDBACK_SCORE else None
-    with _LOCK, c:
-        c.execute("INSERT INTO feedback(item_id, size, result, note, predicted) VALUES (?,?,?,?,?)",
+    with c.tx() as t:
+        t.execute("INSERT INTO feedback(item_id, size, result, note, predicted) VALUES (?,?,?,?,?)",
                   (item_id, size, result, note or None, predicted))
 
 
 def list_feedback(c, item_id):
-    return _df(c, """SELECT id, created_at, size, predicted, result, note FROM feedback
-                     WHERE item_id = ? ORDER BY id DESC""", (item_id,))
+    return c.df("""SELECT id, created_at, size, predicted, result, note FROM feedback
+                   WHERE item_id = ? ORDER BY id DESC""", (item_id,))
 
 
 def brand_offset(c, brand, category):
@@ -176,9 +332,8 @@ def brand_offset(c, brand, category):
     """
     if not brand:
         return 0.0, 0
-    rows = _rows(c, """SELECT f.result, f.predicted FROM feedback f JOIN items i ON i.id = f.item_id
-                       WHERE i.brand = ? COLLATE NOCASE AND i.category = ?""",
-                 (brand.strip(), category))
+    rows = c.rows("""SELECT f.result, f.predicted FROM feedback f JOIN items i ON i.id = f.item_id
+                     WHERE lower(i.brand) = lower(?) AND i.category = ?""", (brand.strip(), category))
     n = len(rows)
     if n == 0:
         return 0.0, 0
@@ -187,48 +342,87 @@ def brand_offset(c, brand, category):
     return round(max(-4.0, min(4.0, off)), 1), n
 
 
-# ---------- sao lưu ----------
+# ---------- sao lưu / khôi phục (JSON, dùng chung cho SQLite và Postgres) ----------
+def dump(c):
+    tables = {}
+    for tb in TABLES:
+        rows, cols = c.query(f"SELECT * FROM {tb}")
+        tables[tb] = [dict(zip(cols, r)) for r in rows]
+    return {"app": "BodyFit", "version": 1,
+            "exported_at": datetime.now(VN_TZ).isoformat(timespec="seconds"), "tables": tables}
+
+
 def backup_bytes(c):
-    tmp = tempfile.mkdtemp()
-    path = os.path.join(tmp, "backup.db")
-    try:
-        dst = sqlite3.connect(path)
-        with _LOCK:
-            c.backup(dst)
-        dst.close()
-        with open(path, "rb") as f:
-            return f.read()
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+    return json.dumps(dump(c), ensure_ascii=False, indent=1).encode("utf-8")
 
 
-def restore(c, data: bytes):
-    tmp = tempfile.mkdtemp()
-    path = os.path.join(tmp, "restore.db")
+def _read_sqlite_file(data):
+    """Đọc file .db SQLite (bản sao lưu cũ hoặc data/body.db) thành {bảng: [dòng]}."""
+    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+    path = tmp.name
     try:
-        with open(path, "wb") as f:
-            f.write(data)
+        tmp.write(data)
+        tmp.close()                      # đóng trước khi mở lại (bắt buộc trên Windows)
         src = sqlite3.connect(path)
         try:
             names = {r[0] for r in src.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            if not {"sessions", "body_values", "items", "chart_values"} <= names:
-                raise ValueError("File không phải bản sao lưu của app này.")
-            with _LOCK:
-                src.backup(c)
+            out = {}
+            for tb in TABLES:
+                if tb in names:
+                    cur = src.execute(f"SELECT * FROM {tb}")
+                    cols = [d[0] for d in cur.description]
+                    out[tb] = [dict(zip(cols, r)) for r in cur.fetchall()]
+            return out
         finally:
             src.close()
-        init(c)
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+def restore(c, data: bytes):
+    """Ghi đè toàn bộ dữ liệu bằng file sao lưu .json (bản mới) hoặc .db (SQLite cũ)."""
+    if data[:16] == b"SQLite format 3\x00":
+        tables = _read_sqlite_file(data)
+    else:
+        try:
+            obj = json.loads(data.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise ValueError("File không phải bản sao lưu của BodyFit (.json hoặc .db).")
+        if not isinstance(obj, dict) or obj.get("app") != "BodyFit":
+            raise ValueError("File JSON không phải bản sao lưu của BodyFit.")
+        tables = obj.get("tables") or {}
+    if not {"sessions", "body_values", "items", "chart_values"} <= set(tables):
+        raise ValueError("File không phải bản sao lưu của BodyFit.")
+    known = {tb: c.columns(tb) for tb in TABLES}
+    with c.tx() as t:
+        for tb in reversed(TABLES):
+            t.execute(f"DELETE FROM {tb}")
+        for tb in TABLES:
+            groups = {}
+            for row in tables.get(tb, []):
+                keys = tuple(k for k in row if k in known[tb])
+                groups.setdefault(keys, []).append(tuple(row[k] for k in keys))
+            for keys, vals in groups.items():
+                if keys:
+                    t.executemany(f"INSERT INTO {tb}({', '.join(keys)}) VALUES "
+                                  f"({', '.join('?' * len(keys))})", vals)
+        if c.kind == "pg":   # id tự tăng tiếp tục sau id lớn nhất vừa khôi phục
+            for tb in ID_TABLES:
+                t.execute(f"SELECT setval(pg_get_serial_sequence('{tb}', 'id'), "
+                          f"COALESCE((SELECT MAX(id) FROM {tb}), 0) + 1, false)")
+    init(c)
 
 
 # ---------- dữ liệu mẫu ----------
 def seed_demo(c):
     """Thêm dữ liệu mẫu. Trả về False nếu đã có dữ liệu mẫu (không thêm trùng)."""
-    if _rows(c, "SELECT 1 FROM items WHERE brand = 'Demo' LIMIT 1") or \
-            _rows(c, "SELECT 1 FROM sessions WHERE note = 'Dữ liệu mẫu' LIMIT 1"):
+    if c.rows("SELECT 1 FROM items WHERE brand = 'Demo' LIMIT 1") or \
+            c.rows("SELECT 1 FROM sessions WHERE note = 'Dữ liệu mẫu' LIMIT 1"):
         return False
-    save_session(c, date.today().isoformat(), 65, {
+    save_session(c, today().isoformat(), 65, {
         "height": 170, "neck": 38, "shoulder": 44, "chest": 92, "waist": 78,
         "sleeve": 60, "bicep": 30, "torso": 62, "hip": 94, "thigh": 55, "inseam": 76,
         "knee": 37, "calf": 36, "outseam": 100, "foot_len": 25.5, "foot_width": 9.8}, "Dữ liệu mẫu")
@@ -240,20 +434,22 @@ def seed_demo(c):
         hw={"S": {"height": (155, 163), "weight": (48, 55)},
             "M": {"height": (163, 170), "weight": (55, 63)},
             "L": {"height": (170, 176), "weight": (63, 70)},
-            "XL": {"height": (176, 182), "weight": (70, 78)}}, style="regular")
+            "XL": {"height": (176, 182), "weight": (70, 78)}}, style="regular",
+        color1="#1F2A44")
     save_item(c, "quan_jean", "Demo", "Quần jean slim", "", True, "garment", {
         "29": {"waist": 76, "hip": 94, "thigh": 56, "inseam": 76},
         "30": {"waist": 79, "hip": 97, "thigh": 58, "inseam": 77},
         "31": {"waist": 81, "hip": 99, "thigh": 59.5, "inseam": 77},
-        "32": {"waist": 84, "hip": 102, "thigh": 61, "inseam": 78}}, style="slim")
+        "32": {"waist": 84, "hip": 102, "thigh": 61, "inseam": 78}}, style="slim",
+        color1="#3B5B8C", color2="#B5835A")
     save_item(c, "quan", "Demo", "Quần kaki (bảng theo cân nặng)", "", False, "garment", {},
               hw={"29": {"height": (160, 168), "weight": (55, 60)},
                   "30": {"height": (165, 172), "weight": (60, 66)},
                   "31": {"height": (168, 175), "weight": (66, 72)},
-                  "32": {"height": (170, 178), "weight": (72, 78)}}, style="straight")
+                  "32": {"height": (170, 178), "weight": (72, 78)}}, style="straight", color1="#C3B091")
     save_item(c, "giay", "Demo", "Giày chạy bộ", "", False, "body", {
         "40": {"foot_len": 25.0}, "41": {"foot_len": 25.5},
-        "42": {"foot_len": 26.0}, "43": {"foot_len": 26.5}})
+        "42": {"foot_len": 26.0}, "43": {"foot_len": 26.5}}, color1="#F5F5F2", color2="#C62828")
     save_item(c, "ao_khoac", "Demo", "Áo khoác bomber", "", False, "garment", {
         "M": {"chest": 108, "shoulder": 45, "sleeve": 61},
         "L": {"chest": 112, "shoulder": 47, "sleeve": 62}}, style="regular",
@@ -263,29 +459,22 @@ def seed_demo(c):
         color1="#F5F5F2", color2="#1F2A44")
     save_item(c, "dep", "Demo", "Sandal da", "", False, "body", {
         "41": {"foot_len": 25.5}, "42": {"foot_len": 26.0}}, color1="#6B4423")
-    with _LOCK, c:
-        for name, c1, c2 in (("Áo thun basic", "#1F2A44", None), ("Quần jean slim", "#3B5B8C", "#B5835A"),
-                             ("Quần kaki (bảng theo cân nặng)", "#C3B091", None),
-                             ("Giày chạy bộ", "#F5F5F2", "#C62828")):
-            c.execute("UPDATE items SET color1 = ?, color2 = ? WHERE brand = 'Demo' AND name = ? "
-                      "AND color1 IS NULL", (c1, c2, name))
     return True
 
 
 # ---------- màu sắc / bộ phối ----------
 def set_item_colors(c, iid, color1, color2=None):
-    with _LOCK, c:
-        c.execute("UPDATE items SET color1 = ?, color2 = ? WHERE id = ?",
+    with c.tx() as t:
+        t.execute("UPDATE items SET color1 = ?, color2 = ? WHERE id = ?",
                   (color1 or None, color2 or None, iid))
 
 
 def save_outfit(c, name, occasion, note, score, layers):
     """layers = {'inner': {'id'?, 'cat', 'c1', 'c2', 'label'}, ...}"""
-    with _LOCK, c:
-        cur = c.execute("INSERT INTO outfits(name, occasion, note, score) VALUES (?,?,?,?)",
-                        (name, occasion or None, note or None, score))
-        oid = cur.lastrowid
-        c.executemany(
+    with c.tx() as t:
+        oid = t.insert("INSERT INTO outfits(name, occasion, note, score) VALUES (?,?,?,?)",
+                       (name, occasion or None, note or None, score))
+        t.executemany(
             """INSERT INTO outfit_layers(outfit_id, layer, item_id, category, color1, color2, label)
                VALUES (?,?,?,?,?,?,?)""",
             [(oid, l, d.get("id"), d.get("cat"), d["c1"], d.get("c2"), d.get("label"))
@@ -294,12 +483,12 @@ def save_outfit(c, name, occasion, note, score, layers):
 
 
 def list_outfits(c):
-    return _df(c, "SELECT id, name, occasion, note, score, created_at FROM outfits ORDER BY id DESC")
+    return c.df("SELECT id, name, occasion, note, score, created_at FROM outfits ORDER BY id DESC")
 
 
 def get_outfit_layers(c, oid):
     out = {}
-    for l, iid, cat, c1, c2, label in _rows(c, """
+    for l, iid, cat, c1, c2, label in c.rows("""
             SELECT layer, item_id, category, color1, color2, label FROM outfit_layers
             WHERE outfit_id = ?""", (oid,)):
         d = {"cat": cat, "c1": c1, "c2": c2, "label": label}
@@ -310,16 +499,16 @@ def get_outfit_layers(c, oid):
 
 
 def delete_outfit(c, oid):
-    with _LOCK, c:
-        c.execute("DELETE FROM outfits WHERE id = ?", (oid,))
+    with c.tx() as t:
+        t.execute("DELETE FROM outfits WHERE id = ?", (oid,))
 
 
 def get_setting(c, key, default=None):
-    rows = _rows(c, "SELECT value FROM settings WHERE key = ?", (key,))
+    rows = c.rows("SELECT value FROM settings WHERE key = ?", (key,))
     return rows[0][0] if rows and rows[0][0] is not None else default
 
 
 def set_setting(c, key, value):
-    with _LOCK, c:
-        c.execute("""INSERT INTO settings(key, value) VALUES (?, ?)
+    with c.tx() as t:
+        t.execute("""INSERT INTO settings(key, value) VALUES (?, ?)
                      ON CONFLICT(key) DO UPDATE SET value = excluded.value""", (key, value))

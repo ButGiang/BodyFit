@@ -23,7 +23,7 @@ Python · Streamlit · SQLite · Gemini (tuỳ chọn)</p>
     đầy bụng → regular/relaxed. Dáng người làm tăng trọng số vùng quan trọng khi chấm size.
 - **Tủ đồ:** lưu món đã kiểm tra, ghi phản hồi chật / vừa / rộng. App lưu kèm dự đoán của nó và chỉ hiệu chỉnh
   theo hãng khi thực tế khác dự đoán (chỉ cộng vào số đo vòng; giày dép thu nhỏ còn 1/4, chỉ chiều dài chân).
-- **Dữ liệu & cài đặt:** sao lưu / khôi phục file `.db`.
+- **Dữ liệu & cài đặt:** sao lưu / khôi phục file `.json` (nhận cả file `.db` cũ để chuyển dữ liệu lên máy chủ).
 - **Màu sắc & phối đồ:**
   - Gắn màu chính / màu phụ cho từng món: bảng 25 màu thời trang nam, chọn mã màu tự do, hoặc lấy màu từ ảnh sản phẩm.
   - Trang **Phối đồ**: chọn áo trong → áo khoác → quần → giày/dép (từ tủ đồ hoặc màu bất kỳ), xem hình phẳng
@@ -32,7 +32,8 @@ Python · Streamlit · SQLite · Gemini (tuỳ chọn)</p>
   - **Lưu bộ phối** theo tên và dịp mặc, mở lại để chỉnh, xem độ vừa từng món.
   - **Tông da** (tuỳ chọn, bạn tự trả lời 3 câu hỏi hoặc tự chọn) để có thêm gợi ý màu áo.
 
-Dữ liệu nằm trong `data/body.db` trên máy bạn và **không** được đưa lên Git (`.gitignore`).
+Dữ liệu: chạy trên máy dùng SQLite `data/body.db` (không đưa lên Git); khi có `DATABASE_URL` dùng PostgreSQL.
+Có đăng nhập bằng tên + mật khẩu (băm PBKDF2), bắt buộc khi dùng cơ sở dữ liệu online.
 
 ## Chạy trên Windows
 1. Cài Python 3.10+ (tick **Add Python to PATH**).
@@ -49,6 +50,22 @@ python -m venv .venv
 pip install -r requirements.txt
 streamlit run app.py
 ```
+
+## Đưa lên mạng (Render + Neon, miễn phí)
+1. **Neon:** tạo database `bodyfit` (nên chọn vùng Singapore), copy *connection string* dạng
+   `postgresql://...?sslmode=require`.
+2. **Mật khẩu:** trên máy chạy `.venv\Scripts\python scripts\hash_password.py`, copy chuỗi `pbkdf2_sha256$...`.
+3. **GitHub:** push repo (có thể để riêng tư). `data/`, `*.db`, `secrets.toml` đã bị chặn trong `.gitignore`.
+4. **Render:** New + → **Blueprint** → chọn repo (dùng `render.yaml`), rồi nhập biến môi trường:
+   `DATABASE_URL`, `APP_USER`, `APP_PASSWORD_HASH`, `GEMINI_KEY` (tuỳ chọn).
+5. Mở link `https://bodyfit-xxxx.onrender.com`, đăng nhập, vào **Dữ liệu & cài đặt → Khôi phục**,
+   tải lên file `data\body.db` trên máy để chuyển dữ liệu hiện có lên.
+
+Lưu ý gói miễn phí: Render ngủ sau ~15 phút không dùng (lần mở sau chờ khoảng 1 phút);
+Neon cũng tạm dừng khi rảnh, app tự kết nối lại. Tải lại trang (F5) sẽ phải đăng nhập lại.
+
+Thử Postgres trên máy trước khi deploy: thêm `DATABASE_URL`, `APP_USER`, `APP_PASSWORD_HASH`
+vào `.streamlit/secrets.toml` rồi chạy `run.bat`.
 
 ## Bật scan bảng size
 1. Lấy khoá Gemini miễn phí tại https://aistudio.google.com/apikey
@@ -68,7 +85,8 @@ app.py              điều hướng, logo, sidebar
 views/              5 trang giao diện
 core/config.py      cấu hình vùng đo, độ dư
 core/fit.py         logic chấm độ vừa (hàm thuần)
-core/db.py          SQLite
+core/db.py          lưu trữ SQLite / PostgreSQL
+core/auth.py        băm & kiểm tra mật khẩu
 core/state.py       cache + kết nối cho Streamlit
 core/scan.py        đọc ảnh bảng size bằng Gemini
 core/colors.py      bảng màu, chấm điểm phối màu, gợi ý, hình phẳng (SVG)
@@ -76,5 +94,7 @@ core/color_ui.py    ô chọn màu dùng chung
 core/style.py       theme CSS và khối HTML
 core/ui.py          khối hiển thị kết quả
 assets/             logo
+scripts/hash_password.py  tạo APP_PASSWORD_HASH
+render.yaml         cấu hình deploy Render
 tests/test_fit.py   chạy: .venv\Scripts\pytest
 ```

@@ -12,6 +12,33 @@ st.set_page_config(page_title="BodyFit", page_icon=str(ASSETS / "icon.png"), lay
 apply_theme()
 st.logo(str(ASSETS / "logo.png"), icon_image=str(ASSETS / "icon.png"), size="large")
 
+ss = st.session_state
+mode = state.login_mode()
+if mode == "misconfigured":
+    st.error("App đang dùng cơ sở dữ liệu online nhưng chưa cấu hình đăng nhập, nên tạm khoá để bảo vệ dữ liệu. "
+             "Thêm biến môi trường **APP_USER** và **APP_PASSWORD_HASH** (tạo bằng `scripts/hash_password.py`) "
+             "rồi khởi động lại.", icon=":material/lock:")
+    st.stop()
+if mode == "on" and not ss.get("auth_user"):
+    st.navigation([st.Page("views/dang_nhap.py", title="Đăng nhập", icon=":material/lock:")],
+                  position="hidden").run()
+    st.stop()
+
+try:
+    state.conn()
+except Exception as e:          # không kết nối được CSDL: báo rõ thay vì quay vòng
+    st.error("Không kết nối được tới cơ sở dữ liệu.", icon=":material/cloud_off:")
+    st.code(f"{type(e).__name__}: {e}"[:600])
+    st.markdown(
+        "- Kiểm tra `DATABASE_URL` (copy lại bằng **Copy snippet** trên Neon, có mật khẩu thật).\n"
+        "- Mạng công ty thường **chặn cổng 5432** của PostgreSQL. Thử mạng khác (4G, ở nhà) "
+        "hoặc deploy thẳng lên Render.\n"
+        "- Muốn dùng tạm dữ liệu trên máy: xoá dòng `DATABASE_URL` trong `.streamlit/secrets.toml` "
+        "rồi chạy lại.")
+    if st.button("Thử kết nối lại", icon=":material/refresh:"):
+        st.rerun()
+    st.stop()
+
 pg = st.navigation({
     "Tổng quan": [
         st.Page("views/tong_quan.py", title="Bảng điều khiển", icon=":material/dashboard:", default=True),
@@ -32,6 +59,12 @@ with st.sidebar:
     last = pd.to_datetime(ses["measured_at"].iloc[0]).strftime("%d/%m/%Y") if not ses.empty else "chưa có"
     render(f"""<div class="bf-side">Lần đo gần nhất: <b>{last}</b><br>
                Số lần đo: <b>{len(ses)}</b> · Tủ đồ: <b>{len(state.items())}</b> món<br>
-               Dữ liệu lưu trên máy của bạn.</div>""")
+               {"Dữ liệu trên máy chủ (PostgreSQL)." if state.is_remote() else "Dữ liệu lưu trên máy của bạn."}</div>""")
+    if mode == "on":
+        st.write("")
+        st.caption(f"Đăng nhập: **{ss['auth_user']}**")
+        if st.button("Đăng xuất", icon=":material/logout:", key="logout"):
+            ss.pop("auth_user", None)
+            st.rerun()
 
 pg.run()

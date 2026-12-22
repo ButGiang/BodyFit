@@ -94,5 +94,5 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 
 CREATE INDEX IF NOT EXISTS idx_sessions_date ON sessions(measured_at);
-CREATE INDEX IF NOT EXISTS idx_items_brand ON items(brand COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_items_brand_lc ON items(lower(brand));
 CREATE INDEX IF NOT EXISTS idx_feedback_item ON feedback(item_id);
