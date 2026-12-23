@@ -4,6 +4,7 @@ import pandas as pd
 import streamlit as st
 
 from core import state
+from core.login import login_form
 from core.style import apply_theme, render
 
 ASSETS = Path(__file__).parent / "assets"
@@ -19,9 +20,26 @@ if mode == "misconfigured":
              "Thêm biến môi trường **APP_USER** và **APP_PASSWORD_HASH** (tạo bằng `scripts/hash_password.py`) "
              "rồi khởi động lại.", icon=":material/lock:")
     st.stop()
+PAGES = {
+    "Tổng quan": [
+        st.Page("views/tong_quan.py", title="Bảng điều khiển", icon=":material/dashboard:", default=True),
+    ],
+    "Công cụ": [
+        st.Page("views/so_do.py", title="Số đo cơ thể", icon=":material/straighten:"),
+        st.Page("views/kiem_tra.py", title="Kiểm tra đồ", icon=":material/checkroom:"),
+        st.Page("views/tu_do.py", title="Tủ đồ", icon=":material/inventory_2:"),
+        st.Page("views/phoi_do.py", title="Phối đồ", icon=":material/palette:"),
+    ],
+    "Hệ thống": [
+        st.Page("views/du_lieu.py", title="Dữ liệu & cài đặt", icon=":material/settings:"),
+    ],
+}
+
 if mode == "on" and not ss.get("auth_user"):
-    st.navigation([st.Page("views/dang_nhap.py", title="Đăng nhập", icon=":material/lock:")],
-                  position="hidden").run()
+    # Vẫn đăng ký đủ các trang (ẩn menu) để URL như /so_do không bị báo "Page not found";
+    # đăng nhập xong sẽ mở đúng trang đó.
+    st.navigation(PAGES, position="hidden")
+    login_form()
     st.stop()
 
 try:
@@ -39,20 +57,7 @@ except Exception as e:          # không kết nối được CSDL: báo rõ tha
         st.rerun()
     st.stop()
 
-pg = st.navigation({
-    "Tổng quan": [
-        st.Page("views/tong_quan.py", title="Bảng điều khiển", icon=":material/dashboard:", default=True),
-    ],
-    "Công cụ": [
-        st.Page("views/so_do.py", title="Số đo cơ thể", icon=":material/straighten:"),
-        st.Page("views/kiem_tra.py", title="Kiểm tra đồ", icon=":material/checkroom:"),
-        st.Page("views/tu_do.py", title="Tủ đồ", icon=":material/inventory_2:"),
-        st.Page("views/phoi_do.py", title="Phối đồ", icon=":material/palette:"),
-    ],
-    "Hệ thống": [
-        st.Page("views/du_lieu.py", title="Dữ liệu & cài đặt", icon=":material/settings:"),
-    ],
-})
+pg = st.navigation(PAGES)
 
 with st.sidebar:
     ses = state.sessions()
