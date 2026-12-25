@@ -169,7 +169,7 @@ if mode == "mix":
             with card("pd_save"):
                 card_title("Lưu bộ phối")
                 with st.form("pd_save_form", clear_on_submit=True):
-                    name = st.text_input("Tên bộ", placeholder="vd: Đi làm thứ 2")
+                    name = st.text_input("Tên bộ")
                     occ = st.selectbox("Dịp mặc", OCCASIONS)
                     note = st.text_input("Ghi chú", placeholder="tuỳ chọn")
                     if st.form_submit_button("Lưu bộ phối", type="primary", icon=":material/bookmark_add:"):

@@ -63,8 +63,7 @@ with st.sidebar:
     ses = state.sessions()
     last = pd.to_datetime(ses["measured_at"].iloc[0]).strftime("%d/%m/%Y") if not ses.empty else "chưa có"
     render(f"""<div class="bf-side">Lần đo gần nhất: <b>{last}</b><br>
-               Số lần đo: <b>{len(ses)}</b> · Tủ đồ: <b>{len(state.items())}</b> món<br>
-               {"Dữ liệu trên máy chủ (PostgreSQL)." if state.is_remote() else "Dữ liệu lưu trên máy của bạn."}</div>""")
+               Số lần đo: <b>{len(ses)}</b> · Tủ đồ: <b>{len(state.items())}</b> món</div>""")
     if mode == "on":
         st.write("")
         st.caption(f"Đăng nhập: **{ss['auth_user']}**")

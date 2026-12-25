@@ -71,7 +71,7 @@ order = size_order(chart, hw)
 st.write("")
 
 with card("detail"):
-    meta = [CATEGORIES[it["category"]]["label"], CHART_TYPE_LABEL[it["chart_type"]]]
+    meta = [CATEGORIES[it["category"]]["label"]]
     grp_styles = STYLES.get(CATEGORIES[it["category"]]["group"], {})
     style = it.get("style") or default_style(it["category"])
     if style in grp_styles:
@@ -109,8 +109,6 @@ with card("detail"):
             types = ["garment", "body"]
             nct = e3.radio("Bảng ghi", types, index=types.index(it["chart_type"]), format_func=CHART_TYPE_LABEL.get)
             nstr = e4.checkbox("Vải co giãn", value=bool(it["stretch"]))
-            st.caption("Số đo theo **cm**, số đo vòng là vòng đầy đủ (bảng gốc ghi nửa vòng thì đã nhân 2). "
-                       "Thêm hoặc xoá dòng ở cuối bảng; đổi tên size cũng được.")
             cfg = {"size": st.column_config.TextColumn("Size", required=True)}
             cfg.update({z: st.column_config.NumberColumn(f"{ZONE_LABEL[z]} (cm)", min_value=0.0, step=0.1,
                                                          format="%.1f") for z in zones_all})
@@ -163,13 +161,11 @@ with card("detail"):
             st.info("Nhập số đo ở trang Số đo cơ thể để xem độ vừa.")
 
         render('<div class="bf-group">Phản hồi sau khi mặc</div>')
-        st.caption("App lưu kèm dự đoán của nó cho size đã mua. Chỉ khi thực tế khác dự đoán, app mới "
-                   "hiệu chỉnh cho các món cùng hãng và cùng loại.")
         with st.form(f"fb_{sel}", clear_on_submit=True):
             size = st.selectbox("Size đã mua", order)
             result = st.radio("Thực tế mặc", ["chat", "vua", "rong"], index=1, horizontal=True,
                               format_func=RESULT_LABEL.get)
-            note = st.text_input("Ghi chú", placeholder="vd: vai hơi chật, dài tay vừa")
+            note = st.text_input("Ghi chú")
             if st.form_submit_button("Lưu phản hồi", type="primary"):
                 predicted = None
                 if full is not None:   # dự đoán trên bảng size gốc, chưa hiệu chỉnh theo hãng

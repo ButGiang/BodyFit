@@ -55,8 +55,8 @@ with card("step1"):
             ss[K("style")] = pending["fit"]
 
     c1, c2 = st.columns(2)
-    brand = c1.text_input("Hãng", key=K("brand"), placeholder="vd: Uniqlo, Nike…")
-    name = c2.text_input("Tên sản phẩm", key=K("name"), placeholder="vd: Áo thun cotton")
+    brand = c1.text_input("Hãng", key=K("brand"))
+    name = c2.text_input("Tên sản phẩm", key=K("name"))
     url = st.text_input("Link sản phẩm (tuỳ chọn)", key=K("url"), placeholder="https://…")
 
     with st.expander("Ảnh sản phẩm (tuỳ chọn)", icon=":material/image:"):
@@ -81,13 +81,13 @@ with card("step1"):
     if options:
         ss.setdefault(K("style"), default_style(cat))
         sty_grp = STYLES[CATEGORIES[cat]["group"]]
-        style = st.selectbox("Kiểu dáng (theo mô tả của shop)", options, key=K("style"),
+        style = st.selectbox("Kiểu dáng", options, key=K("style"),
                              format_func=lambda s: sty_grp[s]["label"],
                              help="Kiểu dáng thay đổi khoảng độ dư được coi là vừa. Ví dụ áo oversize "
                                   "rộng hơn người 18–32 cm ở ngực vẫn là đúng dáng.")
         st.caption(sty_grp[style]["desc"])
 
-    with st.expander("Màu sắc (để phối đồ)", icon=":material/palette:"):
+    with st.expander("Màu sắc", icon=":material/palette:"):
         color1 = color_select("Màu chính", K("c1"), allow_none=True)
         color2 = color_select("Màu phụ (viền, đế, cổ áo…)", K("c2"), allow_none=True) if color1 else None
         st.caption("Màu được lưu cùng món đồ khi bấm Lưu vào tủ đồ. Có thể gắn hoặc sửa sau ở trang Tủ đồ, "
@@ -179,7 +179,7 @@ with card("step2"):
                                                          step=0.1, format="%.1f") for z in zones})
         edited = st.data_editor(ss[K("df")], key=f"{K('ed')}_{ss[K('ver')]}", num_rows="dynamic",
                                 hide_index=True, column_config=col_cfg, column_order=["size", *zones])
-        st.caption("Cột nào bảng size không có thì để trống. Thêm hoặc xoá dòng ở cuối bảng.")
+        render('<div class="bf-hint">Cột nào bảng size không có thì để trống.</div>')
 
     with tab_hw:
         st.caption("Dạng bảng phổ biến trên Shopee: 'M: 1m63–1m70, 55–63 kg'. Chiều cao nhập cm "

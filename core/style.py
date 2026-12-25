@@ -168,6 +168,7 @@ button[kind="primary"]:hover, [data-testid="stBaseButton-primary"]:hover{filter:
 [class*="st-key-open_"] button{position:absolute !important;inset:0;width:100%;height:100%;z-index:5;
   opacity:0;cursor:pointer;border:none;background:transparent;}
 .bf-tag.sel{background:var(--bf-primary);color:#fff;margin-left:.3rem;}
+.bf-hint{font-size:.74rem;color:var(--bf-muted);margin:.25rem 0 0;}
 .bf-tag.ref{background:#ECFDF5;color:#047857;font-weight:600;margin-left:.3rem;}
 .bf-tag.est{background:#F3F4F6;color:var(--bf-muted);font-weight:600;margin-left:.3rem;}
 .bf-chip.est{border-style:dashed;background:#fff;}
