@@ -59,11 +59,11 @@ with card("step1"):
     name = c2.text_input("Tên sản phẩm", key=K("name"), placeholder="vd: Áo thun cotton")
     url = st.text_input("Link sản phẩm (tuỳ chọn)", key=K("url"), placeholder="https://…")
 
-    with st.expander("Ảnh sản phẩm", icon=":material/image:"):
+    with st.expander("Ảnh sản phẩm (tuỳ chọn)", icon=":material/image:"):
         img_url_in = st.text_input("Link ảnh", key=K("imgurl"), placeholder="https://…/anh.jpg",
                                    help="Chuột phải vào ảnh sản phẩm → 'Sao chép địa chỉ hình ảnh'. "
                                         "Không tốn dung lượng, nhưng ảnh có thể mất nếu shop xoá.")
-        img_file = st.file_uploader("Hoặc tải ảnh lên / chụp ảnh", type=["png", "jpg", "jpeg", "webp"],
+        img_file = st.file_uploader("Hoặc tải ảnh lên", type=["png", "jpg", "jpeg", "webp"],
                                     key=K("imgup"), help="Ảnh được nén còn khoảng 20–60 KB trước khi lưu.")
         img_url = clean_url(img_url_in)
         if img_url_in.strip() and not img_url:

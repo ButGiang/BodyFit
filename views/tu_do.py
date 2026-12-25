@@ -42,7 +42,7 @@ THUMBS = state.images()
 cols = st.columns(3, gap="medium")
 for i, r in enumerate(view.itertuples()):
     with cols[i % 3]:
-        with card(f"item_{r.id}"):
+        with card(f"itemsel_{r.id}" if r.id == sel else f"item_{r.id}"):
             fb = "" if pd.isna(r.feedback) else str(r.feedback)
             for k, v in FB_VN.items():
                 fb = fb.replace(k, v)
@@ -53,12 +53,14 @@ for i, r in enumerate(view.itertuples()):
             src = item_src(int(r.id), getattr(r, "image_url", None), THUMBS)
             pic = (f'<div class="bf-item-img">{img_tag(src, "", r.name or "")}</div>' if src else
                    f'<div class="bf-item-img empty">{icon("shirt", "#C7CDDA", 40)}</div>')
+            if r.id == sel:
+                dots += '<span class="bf-tag sel">Đang xem</span>'
             render(f"""{pic}<span class="bf-tag cat">{esc(CATEGORIES[r.category]['label'])}</span>{dots}
                        <div class="bf-item-name">{esc(r.name or 'Không tên')}</div>
                        <div class="bf-item-meta">{esc(r.brand or 'Chưa ghi hãng')} · lưu {esc(r.created_at)}<br>
                        Phản hồi: {esc(fb or 'chưa có')}</div>""")
-            if st.button("Đang xem" if r.id == sel else "Xem chi tiết", key=f"open_{r.id}",
-                         type="primary" if r.id == sel else "secondary", icon=":material/visibility:"):
+            # nút trong suốt phủ kín thẻ (CSS .st-key-open_*): bấm vào bất kỳ đâu trên thẻ để xem chi tiết
+            if st.button(f"Xem chi tiết {r.name or ''}", key=f"open_{r.id}"):
                 ss["tu_sel"] = int(r.id)
                 st.rerun()
 
@@ -159,6 +161,64 @@ with card("detail"):
                         shape=body_shape(body), style=style, personal=personal)
         else:
             st.info("Nhập số đo ở trang Số đo cơ thể để xem độ vừa.")
+
+        render('<div class="bf-group">Phản hồi sau khi mặc</div>')
+        st.caption("App lưu kèm dự đoán của nó cho size đã mua. Chỉ khi thực tế khác dự đoán, app mới "
+                   "hiệu chỉnh cho các món cùng hãng và cùng loại.")
+        with st.form(f"fb_{sel}", clear_on_submit=True):
+            size = st.selectbox("Size đã mua", order)
+            result = st.radio("Thực tế mặc", ["chat", "vua", "rong"], index=1, horizontal=True,
+                              format_func=RESULT_LABEL.get)
+            note = st.text_input("Ghi chú", placeholder="vd: vai hơi chật, dài tay vừa")
+            if st.form_submit_button("Lưu phản hồi", type="primary"):
+                predicted = None
+                if full is not None:   # dự đoán trên bảng size gốc, chưa hiệu chỉnh theo hãng
+                    res = evaluate(full, chart, it["category"], "vua", bool(it["stretch"]), it["chart_type"],
+                                   0.0, hw=hw, weight=weight, estimated=frozenset(est),
+                                   shape=body_shape(body), style=style, personal=personal)
+                    v = size_verdict(next((r for r in res if r["size"] == size), None))
+                    predicted = None if v == "na" else v
+                state.add_feedback(sel, size, result, note, predicted=predicted)
+                st.rerun()
+
+        fb = state.feedback(sel)
+        if not fb.empty:
+            st.dataframe(fb.assign(result=fb["result"].map(RESULT_LABEL),
+                                   predicted=fb["predicted"].map(RESULT_LABEL).fillna("—")).rename(columns={
+                "created_at": "Ngày", "size": "Size", "predicted": "App dự đoán", "result": "Thực tế",
+                "note": "Ghi chú"})
+                .drop(columns="id"), hide_index=True)
+
+
+        # ---------- Mẫu chuẩn ----------
+        render('<div class="bf-group">Mẫu chuẩn</div>')
+        cur = it.get("ref_size")
+        if it["chart_type"] != "garment" or not chart:
+            st.caption("Chỉ dùng được với món có bảng số đo thực của sản phẩm.")
+        elif cur and cur in chart:
+            sty_lbl = grp_styles.get(style, {}).get("label", "")
+            st.success(f"Đang là mẫu chuẩn (size {cur}). Món {CATEGORIES[it['category']]['label'].lower()}"
+                       f"{' · ' + sty_lbl if sty_lbl else ''} khác sẽ được so với món này.", icon=":material/verified:")
+            if full:
+                render('<div class="bf-taglist">' + "".join(
+                    f'<span class="bf-tag cat">{esc(ZONE_LABEL[z])} {v - full[z]:+.1f} cm</span>'
+                    for z, v in chart[cur].items() if full.get(z)) + "</div>")
+                st.caption("Độ dư của món mẫu = số đo món − số đo cơ thể hiện tại.")
+            if st.button("Bỏ mẫu chuẩn", key=f"unref_{sel}", icon=":material/remove_done:"):
+                state.set_ref(sel, None)
+                st.rerun()
+        else:
+            st.caption("Món này bạn đang mặc thấy vừa? Đặt làm mẫu chuẩn để app so các món cùng loại, cùng kiểu dáng "
+                       "với nó thay vì dùng mức chung.")
+            fbv = state.feedback(sel)
+            vua = [s for s, r in zip(fbv["size"], fbv["result"]) if r == "vua" and s in chart] if not fbv.empty else []
+            opts = list(chart)
+            ma, mb = st.columns([1, 1.3], vertical_alignment="bottom")
+            rs = ma.selectbox("Size mặc vừa", opts, index=opts.index(vua[0]) if vua else 0, key=f"refsz_{sel}")
+            if mb.button("Đặt làm mẫu chuẩn", key=f"setref_{sel}", icon=":material/verified:"):
+                state.set_ref(sel, rs)
+                st.rerun()
+
     with right:
         saved_thumb = THUMBS.get(sel)
         src = item_src(sel, it.get("image_url"), THUMBS)
@@ -177,40 +237,39 @@ with card("detail"):
                          hide_index=True)
 
         # ---------- Ảnh sản phẩm ----------
-        render('<div class="bf-group">Ảnh sản phẩm</div>')
-        iv = ss.setdefault(f"iv_{sel}", 0)
-        with st.form(f"img_{sel}_{iv}"):
-            nurl = st.text_input("Link ảnh", it.get("image_url") or "", placeholder="https://…/anh.jpg",
-                                 help="Chuột phải vào ảnh sản phẩm → 'Sao chép địa chỉ hình ảnh'.")
-            nup = st.file_uploader("Hoặc tải ảnh lên / chụp ảnh (tự nén còn khoảng 20–60 KB)",
-                                   type=["png", "jpg", "jpeg", "webp"])
-            fa, fb_ = st.columns(2)
-            save_img = fa.form_submit_button("Lưu ảnh", icon=":material/image:")
-            del_img = fb_.form_submit_button("Xoá ảnh", icon=":material/hide_image:",
-                                             disabled=not (saved_thumb or it.get("image_url")))
-        if saved_thumb:
-            st.caption(f"Đang dùng ảnh tải lên ({saved_thumb['size'] / 1024:.0f} KB, ưu tiên hơn link ảnh).")
-        if save_img:
-            u = clean_url(nurl)
-            if nurl.strip() and not u:
-                st.error("Link ảnh phải bắt đầu bằng http:// hoặc https://")
-            else:
-                try:
-                    if nup is not None:
-                        state.set_item_image(sel, make_thumb(nup.getvalue()))
-                    state.set_image_url(sel, u)
-                except Exception as e:
-                    st.error(f"Không đọc được ảnh: {e}")
+        with st.expander("Đổi ảnh sản phẩm" if src else "Thêm ảnh sản phẩm", icon=":material/image:",
+                         expanded=not src):
+            iv = ss.setdefault(f"iv_{sel}", 0)
+            with st.form(f"img_{sel}_{iv}"):
+                nurl = st.text_input("Link ảnh", it.get("image_url") or "", placeholder="https://…/anh.jpg",
+                                     help="Chuột phải vào ảnh sản phẩm → 'Sao chép địa chỉ hình ảnh'.")
+                nup = st.file_uploader("Hoặc tải ảnh lên",
+                                       type=["png", "jpg", "jpeg", "webp"])
+                fa, fb_ = st.columns(2)
+                save_img = fa.form_submit_button("Lưu ảnh", icon=":material/image:")
+                del_img = fb_.form_submit_button("Xoá ảnh", icon=":material/hide_image:",
+                                                 disabled=not (saved_thumb or it.get("image_url")))
+            if save_img:
+                u = clean_url(nurl)
+                if nurl.strip() and not u:
+                    st.error("Link ảnh phải bắt đầu bằng http:// hoặc https://")
                 else:
-                    if u and looks_like_page(u) and nup is None and not saved_thumb:
-                        st.toast("Đã lưu link. Nếu ảnh không hiện, hãy dùng link của chính tấm ảnh.")
-                    ss[f"iv_{sel}"] = iv + 1
-                    st.rerun()
-        if del_img:
-            state.set_item_image(sel, None)
-            state.set_image_url(sel, None)
-            ss[f"iv_{sel}"] = iv + 1
-            st.rerun()
+                    try:
+                        if nup is not None:
+                            state.set_item_image(sel, make_thumb(nup.getvalue()))
+                        state.set_image_url(sel, u)
+                    except Exception as e:
+                        st.error(f"Không đọc được ảnh: {e}")
+                    else:
+                        if u and looks_like_page(u) and nup is None and not saved_thumb:
+                            st.toast("Đã lưu link. Nếu ảnh không hiện, hãy dùng link của chính tấm ảnh.")
+                        ss[f"iv_{sel}"] = iv + 1
+                        st.rerun()
+            if del_img:
+                state.set_item_image(sel, None)
+                state.set_image_url(sel, None)
+                ss[f"iv_{sel}"] = iv + 1
+                st.rerun()
 
         # ---------- Màu sắc ----------
         render('<div class="bf-group">Màu sắc</div>')
@@ -251,62 +310,6 @@ with card("detail"):
                 state.set_item_colors(sel, c1, c2 if c1 else None)
                 st.toast("Đã lưu màu")
                 st.rerun()
-
-        # ---------- Mẫu chuẩn ----------
-        render('<div class="bf-group">Mẫu chuẩn</div>')
-        cur = it.get("ref_size")
-        if it["chart_type"] != "garment" or not chart:
-            st.caption("Chỉ dùng được với món có bảng số đo thực của sản phẩm.")
-        elif cur and cur in chart:
-            sty_lbl = grp_styles.get(style, {}).get("label", "")
-            st.success(f"Đang là mẫu chuẩn (size {cur}). Món {CATEGORIES[it['category']]['label'].lower()}"
-                       f"{' · ' + sty_lbl if sty_lbl else ''} khác sẽ được so với món này.", icon=":material/verified:")
-            if full:
-                render('<div class="bf-taglist">' + "".join(
-                    f'<span class="bf-tag cat">{esc(ZONE_LABEL[z])} {v - full[z]:+.1f} cm</span>'
-                    for z, v in chart[cur].items() if full.get(z)) + "</div>")
-                st.caption("Độ dư của món mẫu = số đo món − số đo cơ thể hiện tại.")
-            if st.button("Bỏ mẫu chuẩn", key=f"unref_{sel}", icon=":material/remove_done:"):
-                state.set_ref(sel, None)
-                st.rerun()
-        else:
-            st.caption("Món này bạn đang mặc thấy vừa? Đặt làm mẫu chuẩn để app so các món cùng loại, cùng kiểu dáng "
-                       "với nó thay vì dùng mức chung.")
-            fbv = state.feedback(sel)
-            vua = [s for s, r in zip(fbv["size"], fbv["result"]) if r == "vua" and s in chart] if not fbv.empty else []
-            opts = list(chart)
-            ma, mb = st.columns([1, 1.3], vertical_alignment="bottom")
-            rs = ma.selectbox("Size mặc vừa", opts, index=opts.index(vua[0]) if vua else 0, key=f"refsz_{sel}")
-            if mb.button("Đặt làm mẫu chuẩn", key=f"setref_{sel}", icon=":material/verified:"):
-                state.set_ref(sel, rs)
-                st.rerun()
-
-        render('<div class="bf-group">Phản hồi sau khi mặc</div>')
-        st.caption("App lưu kèm dự đoán của nó cho size đã mua. Chỉ khi thực tế khác dự đoán, app mới "
-                   "hiệu chỉnh cho các món cùng hãng và cùng loại.")
-        with st.form(f"fb_{sel}", clear_on_submit=True):
-            size = st.selectbox("Size đã mua", order)
-            result = st.radio("Thực tế mặc", ["chat", "vua", "rong"], index=1, horizontal=True,
-                              format_func=RESULT_LABEL.get)
-            note = st.text_input("Ghi chú", placeholder="vd: vai hơi chật, dài tay vừa")
-            if st.form_submit_button("Lưu phản hồi", type="primary"):
-                predicted = None
-                if full is not None:   # dự đoán trên bảng size gốc, chưa hiệu chỉnh theo hãng
-                    res = evaluate(full, chart, it["category"], "vua", bool(it["stretch"]), it["chart_type"],
-                                   0.0, hw=hw, weight=weight, estimated=frozenset(est),
-                                   shape=body_shape(body), style=style, personal=personal)
-                    v = size_verdict(next((r for r in res if r["size"] == size), None))
-                    predicted = None if v == "na" else v
-                state.add_feedback(sel, size, result, note, predicted=predicted)
-                st.rerun()
-
-        fb = state.feedback(sel)
-        if not fb.empty:
-            st.dataframe(fb.assign(result=fb["result"].map(RESULT_LABEL),
-                                   predicted=fb["predicted"].map(RESULT_LABEL).fillna("—")).rename(columns={
-                "created_at": "Ngày", "size": "Size", "predicted": "App dự đoán", "result": "Thực tế",
-                "note": "Ghi chú"})
-                .drop(columns="id"), hide_index=True)
 
         with st.expander("Xoá món này"):
             sure = st.checkbox("Tôi chắc chắn muốn xoá", key=f"sure_{sel}")

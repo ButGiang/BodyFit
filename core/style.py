@@ -157,6 +157,17 @@ button[kind="primary"]:hover, [data-testid="stBaseButton-primary"]:hover{filter:
 .bf-detail-img img{max-width:100%;max-height:300px;object-fit:contain;border-radius:10px;}
 .bf-thumb{width:34px;height:34px;object-fit:cover;border-radius:8px;vertical-align:middle;margin-right:.45rem;
   border:1px solid var(--bf-line);background:#fff;}
+/* Thẻ món trong Tủ đồ: bấm vào cả thẻ để xem chi tiết (nút trong suốt phủ kín thẻ) */
+[class*="st-key-card_item_"],[class*="st-key-card_itemsel_"]{position:relative;cursor:pointer;
+  transition:transform .15s,box-shadow .15s,border-color .15s;}
+[class*="st-key-card_item_"]:hover{transform:translateY(-2px);border-color:#C7D2FE;
+  box-shadow:0 10px 26px rgba(79,70,229,.12);}
+[class*="st-key-card_itemsel_"]{border:2px solid var(--bf-primary);box-shadow:0 0 0 4px rgba(79,70,229,.10);}
+[class*="st-key-open_"],[class*="st-key-open_"] *{position:static !important;}
+[class*="st-key-open_"]{margin:0 !important;height:0 !important;min-height:0 !important;}
+[class*="st-key-open_"] button{position:absolute !important;inset:0;width:100%;height:100%;z-index:5;
+  opacity:0;cursor:pointer;border:none;background:transparent;}
+.bf-tag.sel{background:var(--bf-primary);color:#fff;margin-left:.3rem;}
 .bf-tag.ref{background:#ECFDF5;color:#047857;font-weight:600;margin-left:.3rem;}
 .bf-tag.est{background:#F3F4F6;color:var(--bf-muted);font-weight:600;margin-left:.3rem;}
 .bf-chip.est{border-style:dashed;background:#fff;}
