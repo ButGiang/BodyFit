@@ -226,7 +226,7 @@ with card("detail"):
             render(f'<div class="bf-detail-img">{img_tag(src, "", it.get("name") or "")}</div>')
         zones = [z for z in CATEGORIES[it["category"]]["ease"] if any(z in v for v in chart.values())]
         if chart:
-            render('<div class="bf-group">Bảng size đã lưu (cm)</div>')
+            render('<div class="bf-group">Bảng size (cm)</div>')
             st.dataframe(pd.DataFrame([{"Size": s, **{ZONE_LABEL[z]: v.get(z) for z in zones}}
                                        for s, v in chart.items()]), hide_index=True)
         if hw:
