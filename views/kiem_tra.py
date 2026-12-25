@@ -7,7 +7,7 @@ from core.config import (CATEGORIES, CHART_TYPE_LABEL, DEFAULT_CLOTHES_SIZES, DE
                          GROUP_LABEL, SHOE_CATS, STYLES, ZONE_KIND, ZONE_LABEL, default_style,
                          styles_for)
 from core.color_ui import color_select
-from core.fit import df_to_chart, df_to_hw, personal_bounds, rows_to_wide
+from core.fit import df_to_chart, df_to_hw, mm_cells, personal_bounds, rows_to_wide
 from core.style import card, fmt, page_header, step
 from core.ui import result_view
 
@@ -177,6 +177,11 @@ with card("step2"):
             st.caption("⚠️ Cần có chiều cao và cân nặng ở trang Số đo để dùng bảng này.")
 
 chart = df_to_chart(edited, zones, unit, flat, insole)
+mm = mm_cells(edited, zones)
+if mm:
+    cells = ", ".join(f"size {s}: {v:g} → {v / 10:g} cm" for s, z, v in mm)
+    st.warning(f"Có ô số đo bàn chân trông như ghi theo **mm**, app đã tự đổi sang cm ({cells}). "
+               "Kiểm tra lại, hoặc sửa thẳng trong bảng cho thống nhất.", icon=":material/straighten:")
 hw = df_to_hw(hw_edit)
 
 # Bắt lỗi nhập phổ biến: quên đánh dấu "nửa vòng" hoặc nhầm đơn vị inch

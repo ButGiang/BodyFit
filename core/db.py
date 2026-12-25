@@ -307,6 +307,29 @@ def get_hw(c, iid):
     return hw
 
 
+def update_item(c, iid, brand, name, url, stretch, chart_type, chart, hw=None, style=None):
+    """Sửa thông tin và thay toàn bộ bảng size của một món. Giữ phản hồi và màu;
+    giữ mẫu chuẩn nếu size đó vẫn còn và bảng vẫn là số đo sản phẩm."""
+    hw = hw or {}
+    order = list(dict.fromkeys([*chart, *hw]))
+    cur = c.one("SELECT ref_size FROM items WHERE id = ?", (iid,)) or {}
+    ref = cur.get("ref_size")
+    ref = ref if (ref in chart and chart_type == "garment") else None
+    with c.tx() as t:
+        t.execute("""UPDATE items SET brand = ?, name = ?, url = ?, stretch = ?, chart_type = ?, style = ?,
+                     ref_size = ? WHERE id = ?""",
+                  (brand or None, name or None, url or None, int(bool(stretch)), chart_type, style or None,
+                   ref, iid))
+        t.execute("DELETE FROM chart_values WHERE item_id = ?", (iid,))
+        t.execute("DELETE FROM chart_ranges WHERE item_id = ?", (iid,))
+        t.executemany(
+            "INSERT INTO chart_values(item_id, size, pos, zone, value_cm) VALUES (?,?,?,?,?)",
+            [(iid, size, order.index(size), z, v) for size, zs in chart.items() for z, v in zs.items()])
+        t.executemany(
+            "INSERT INTO chart_ranges(item_id, size, pos, metric, lo, hi) VALUES (?,?,?,?,?,?)",
+            [(iid, size, order.index(size), m, lo, hi) for size, r in hw.items() for m, (lo, hi) in r.items()])
+
+
 def set_ref(c, iid, size):
     """Đặt (size) hoặc bỏ (None) món đồ làm mẫu chuẩn."""
     with c.tx() as t:

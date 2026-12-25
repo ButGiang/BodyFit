@@ -192,6 +192,7 @@ save_outfit = _writer(db.save_outfit)
 delete_outfit = _writer(db.delete_outfit)
 set_setting = _writer(db.set_setting)
 set_ref = _writer(db.set_ref)
+update_item = _writer(db.update_item)
 
 
 def backup_bytes():

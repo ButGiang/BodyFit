@@ -253,8 +253,23 @@ def _size(row):
     return "" if s.lower() in ("", "nan", "none") else s
 
 
+MM_LIMIT = {"foot_len": 60, "foot_width": 25}   # bàn chân: số lớn hơn mức này gần như chắc là nhập theo mm
+
+
+def mm_cells(df, zones):
+    """Các ô bàn chân có vẻ nhập theo mm (vd 250 thay cho 25,0) → [(size, vùng, giá trị)]."""
+    out = []
+    for row in df.to_dict("records"):
+        size = _size(row)
+        for z in zones:
+            v = _num(row.get(z))
+            if size and v is not None and z in MM_LIMIT and v > MM_LIMIT[z]:
+                out.append((size, z, v))
+    return out
+
+
 def df_to_chart(df, zones, unit="cm", flat=False, insole=False):
-    """Bảng số đo → dict chart (đã đổi sang cm, vòng đầy đủ)."""
+    """Bảng số đo → dict chart (đã đổi sang cm, vòng đầy đủ). Số đo bàn chân ghi theo mm tự đổi sang cm."""
     factor = 2.54 if unit == "inch" else 1.0
     chart = {}
     for row in df.to_dict("records"):
@@ -266,6 +281,8 @@ def df_to_chart(df, zones, unit="cm", flat=False, insole=False):
             v = _num(row.get(z))
             if v is None:
                 continue
+            if z in MM_LIMIT and v > MM_LIMIT[z]:
+                v /= 10                      # 250 mm → 25 cm
             v *= factor
             if flat and ZONE_KIND[z] == "circ":
                 v *= 2

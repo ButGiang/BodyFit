@@ -496,3 +496,33 @@ def test_db_reference_roundtrip(tmp_path):
     set_ref(c, b, "M"); set_ref(c, a, None)
     assert [r["id"] for r in list_refs(c)] == [b]
     assert list_items(c).set_index("id").loc[b, "ref_size"] == "M"
+
+
+def test_shoe_mm_auto_convert():
+    import pandas as pd
+    from core.fit import mm_cells
+    df = pd.DataFrame({"size": ["39", "40", "41", "42"], "foot_len": [24.0, 250.0, 25.5, 265.0],
+                       "foot_width": [None, None, None, 95.0]})
+    chart = df_to_chart(df, ["foot_len", "foot_width"])
+    assert chart["40"]["foot_len"] == 25.0 and chart["42"] == {"foot_len": 26.5, "foot_width": 9.5}
+    assert [(s, z) for s, z, _ in mm_cells(df, ["foot_len", "foot_width"])] == \
+        [("40", "foot_len"), ("42", "foot_len"), ("42", "foot_width")]
+    r = evaluate({"foot_len": 25}, chart, "giay", chart_type="body")
+    assert r[0]["size"] == "40" and {x["size"]: x for x in r}["41"]["detail"]["foot_len"]["status"] == "vua"
+
+
+def test_update_item(tmp_path):
+    from core.db import add_feedback, get_item, list_feedback, list_refs, update_item
+    c = connect(tmp_path / "u.db"); init(c)
+    iid = save_item(c, "giay", "Li-Ning", "Soft Go 3", "", False, "body",
+                    {"40": {"foot_len": 250.0}, "41": {"foot_len": 25.5}}, color1="#FFFFFF")
+    add_feedback(c, iid, "41", "vua")
+    update_item(c, iid, "Li-Ning", "Soft Go 3", "", False, "body", {"40": {"foot_len": 25.0}, "41": {"foot_len": 25.5}})
+    assert get_chart(c, iid) == {"40": {"foot_len": 25.0}, "41": {"foot_len": 25.5}}
+    assert get_item(c, iid)["color1"] == "#FFFFFF" and len(list_feedback(c, iid)) == 1
+    a = save_item(c, "ao", "A", "Tee", "", False, "garment", SHIRT, ref_size="L")
+    update_item(c, a, "A", "Tee 2", "", True, "garment", {"M": SHIRT["M"]}, hw={"M": {"height": (160, 170)}},
+                style="slim")
+    it = get_item(c, a)
+    assert it["name"] == "Tee 2" and it["style"] == "slim" and it["stretch"] == 1 and it["ref_size"] is None
+    assert get_hw(c, a) == {"M": {"height": (160, 170)}} and list_refs(c) == []

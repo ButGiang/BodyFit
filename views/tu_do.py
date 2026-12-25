@@ -3,10 +3,12 @@ import streamlit as st
 
 from core import state
 from core.body import body_shape, estimate_missing
-from core.config import CATEGORIES, CHART_TYPE_LABEL, RESULT_LABEL, STYLES, ZONE_LABEL, default_style
+from core.config import (CATEGORIES, CHART_TYPE_LABEL, RESULT_LABEL, SHOE_CATS, STYLES, ZONE_LABEL,
+                         default_style, styles_for)
 from core.color_ui import color_chip, color_select, set_color, swatch
 from core.colors import dominant_colors, info
-from core.fit import evaluate, personal_bounds, size_order, size_verdict
+from core.fit import (df_to_chart, df_to_hw, evaluate, hw_to_rows, mm_cells, personal_bounds, size_order,
+                      size_verdict)
 from core.style import card, card_title, empty_state, esc, fmt, page_header, render
 from core.ui import result_view
 
@@ -75,6 +77,61 @@ with card("detail"):
                + "</div>")
     if it["url"]:
         st.link_button("Mở link sản phẩm", it["url"], icon=":material/open_in_new:")
+
+    # ---------- Sửa thông tin & bảng size ----------
+    zones_all = list(CATEGORIES[it["category"]]["ease"])
+    tab_df = pd.DataFrame([{"size": s, **{z: chart.get(s, {}).get(z) for z in zones_all}} for s in order],
+                          columns=["size", *zones_all])
+    bad_mm = mm_cells(tab_df, zones_all)
+    if bad_mm:
+        st.warning("Bảng size đã lưu có số đo bàn chân trông như ghi theo **mm** ("
+                   + ", ".join(f"size {s}: {v:g}" for s, _, v in bad_mm)
+                   + "). Mở **Sửa thông tin & bảng size** rồi bấm Lưu, app sẽ tự đổi sang cm.",
+                   icon=":material/straighten:")
+    ev = ss.setdefault(f"ev_{sel}", 0)
+    with st.expander("Sửa thông tin & bảng size", icon=":material/edit:", expanded=bool(bad_mm)):
+        with st.form(f"edit_{sel}_{ev}"):
+            e1, e2 = st.columns(2)
+            nb = e1.text_input("Hãng", it["brand"] or "")
+            nn = e2.text_input("Tên sản phẩm", it["name"] or "")
+            nu = st.text_input("Link sản phẩm", it["url"] or "")
+            opts = styles_for(it["category"])
+            nsty = (st.selectbox("Kiểu dáng", opts, index=opts.index(style) if style in opts else 0,
+                                 format_func=lambda s: grp_styles[s]["label"]) if opts else None)
+            e3, e4 = st.columns(2)
+            types = ["garment", "body"]
+            nct = e3.radio("Bảng ghi", types, index=types.index(it["chart_type"]), format_func=CHART_TYPE_LABEL.get)
+            nstr = e4.checkbox("Vải co giãn", value=bool(it["stretch"]))
+            st.caption("Số đo theo **cm**, số đo vòng là vòng đầy đủ (bảng gốc ghi nửa vòng thì đã nhân 2). "
+                       "Thêm hoặc xoá dòng ở cuối bảng; đổi tên size cũng được.")
+            cfg = {"size": st.column_config.TextColumn("Size", required=True)}
+            cfg.update({z: st.column_config.NumberColumn(f"{ZONE_LABEL[z]} (cm)", min_value=0.0, step=0.1,
+                                                         format="%.1f") for z in zones_all})
+            ed = st.data_editor(tab_df, num_rows="dynamic", hide_index=True, column_config=cfg,
+                                column_order=["size", *zones_all], key=f"edtab_{sel}_{ev}")
+            ed_hw = None
+            if it["category"] not in SHOE_CATS or hw:
+                st.caption("Theo chiều cao & cân nặng (để trống nếu không có):")
+                hw_cols = ["size", "h_min", "h_max", "w_min", "w_max"]
+                num = lambda t, s_: st.column_config.NumberColumn(t, min_value=0.0, step=s_, format="%.1f")
+                ed_hw = st.data_editor(pd.DataFrame(hw_to_rows(hw), columns=hw_cols), num_rows="dynamic",
+                                       hide_index=True, column_order=hw_cols, key=f"edhw_{sel}_{ev}",
+                                       column_config={"size": st.column_config.TextColumn("Size", required=True),
+                                                      "h_min": num("Cao từ (cm)", 1.0), "h_max": num("Cao đến (cm)", 1.0),
+                                                      "w_min": num("Nặng từ (kg)", .5), "w_max": num("Nặng đến (kg)", .5)})
+            if st.form_submit_button("Lưu thay đổi", type="primary", icon=":material/save:"):
+                new_chart = df_to_chart(ed, zones_all)
+                new_hw = df_to_hw(ed_hw) if ed_hw is not None else {}
+                if not (nb.strip() or nn.strip()):
+                    st.error("Nhập hãng hoặc tên sản phẩm.")
+                elif not new_chart and not new_hw:
+                    st.error("Bảng size đang trống. Nhập ít nhất một size có số đo.")
+                else:
+                    state.update_item(sel, nb.strip(), nn.strip(), nu.strip(), nstr, nct, new_chart,
+                                      hw=new_hw, style=nsty)
+                    ss[f"ev_{sel}"] = ev + 1
+                    st.toast("Đã lưu thay đổi", icon=":material/check_circle:")
+                    st.rerun()
 
     left, right = st.columns([1.3, 1], gap="large")
     body = state.latest_body()
