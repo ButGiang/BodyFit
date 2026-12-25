@@ -7,7 +7,7 @@ from core.config import (CATEGORIES, CHART_TYPE_LABEL, DEFAULT_CLOTHES_SIZES, DE
                          GROUP_LABEL, SHOE_CATS, STYLES, ZONE_KIND, ZONE_LABEL, default_style,
                          styles_for)
 from core.color_ui import color_select
-from core.fit import df_to_chart, df_to_hw, rows_to_wide
+from core.fit import df_to_chart, df_to_hw, personal_bounds, rows_to_wide
 from core.style import card, fmt, page_header, step
 from core.ui import result_view
 
@@ -84,6 +84,18 @@ with card("step1"):
     if est:
         st.caption("Ước lượng: " + " · ".join(f"{ZONE_LABEL[z]} ≈ {fmt(v)} cm" for z, v in est.items())
                    + ". Đo thật sẽ chính xác hơn.")
+    personal = personal_bounds(state.refs(), full, cat, style)
+    if personal["bounds"]:
+        names = ", ".join(f"{r['label']} (size {r['size']})" for r in personal["refs"])
+        use_ref = st.toggle(f"So với mẫu chuẩn của bạn ({len(personal['refs'])} món)", value=True, key=K("useref"),
+                            help="Thay khoảng độ dư chung bằng độ dư của món bạn đang mặc vừa, cùng loại đồ và "
+                                 "cùng kiểu dáng (lệch ±2 cm ở số đo vòng, ±1,5 cm ở số đo dài vẫn là vừa).")
+        st.caption("Mẫu chuẩn: " + names)
+        if not use_ref:
+            personal = None
+    else:
+        personal = None
+
     missing = [ZONE_LABEL[z] for z in zones if not full.get(z)]
     if missing:
         st.caption("Chưa có số đo: " + ", ".join(missing) + ". Các vùng này sẽ được bỏ qua.")
@@ -192,10 +204,17 @@ with card("step3"):
         offset, n_fb = state.brand_offset(brand.strip(), cat) if brand.strip() else (0.0, 0)
         result_view(full, chart, cat, chart_type, stretch, offset, n_fb, key=K("rv"),
                     hw=hw, weight=weight, estimated=frozenset(est), shape=body_shape(body),
-                    style=style)
+                    style=style, personal=personal)
+
+        as_ref = None
+        if chart and chart_type == "garment":
+            ra, rb = st.columns([2, 1], vertical_alignment="center")
+            if ra.checkbox("Đây là món tôi đang mặc vừa: lưu làm mẫu chuẩn", key=K("asref"),
+                           help="Các lần kiểm tra sau với cùng loại đồ và kiểu dáng sẽ so với món này."):
+                as_ref = rb.selectbox("Size mặc vừa", list(chart), key=K("refsize"), label_visibility="collapsed")
 
         sig = repr((cat, brand.strip(), name.strip(), url.strip(), stretch, chart_type, style,
-                    sorted(chart.items()), sorted(hw.items()), color1, color2))
+                    sorted(chart.items()), sorted(hw.items()), color1, color2, as_ref))
         if ss.get(K("saved_sig")) == sig:
             st.success("Món này đã được lưu vào tủ đồ. Sửa thông tin hoặc bảng size nếu muốn lưu thêm món khác.")
         elif st.button("Lưu vào tủ đồ", type="primary", key=K("save"), icon=":material/bookmark_add:"):
@@ -203,7 +222,7 @@ with card("step3"):
                 st.error("Nhập hãng hoặc tên sản phẩm để dễ tìm lại.")
             else:
                 state.save_item(cat, brand.strip(), name.strip(), url.strip(), stretch, chart_type,
-                                chart, hw=hw, style=style, color1=color1, color2=color2)
+                                chart, hw=hw, style=style, color1=color1, color2=color2, ref_size=as_ref)
                 ss[K("saved_sig")] = sig
                 st.toast("Đã lưu vào tủ đồ. Sau khi mua và mặc thử, vào Tủ đồ để ghi phản hồi.",
                          icon=":material/check_circle:")

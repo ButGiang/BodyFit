@@ -6,7 +6,7 @@ from core.body import body_shape, estimate_missing
 from core.config import CATEGORIES, CHART_TYPE_LABEL, RESULT_LABEL, STYLES, ZONE_LABEL, default_style
 from core.color_ui import color_chip, color_select, set_color, swatch
 from core.colors import dominant_colors, info
-from core.fit import evaluate, size_order, size_verdict
+from core.fit import evaluate, personal_bounds, size_order, size_verdict
 from core.style import card, card_title, empty_state, esc, fmt, page_header, render
 from core.ui import result_view
 
@@ -44,6 +44,8 @@ for i, r in enumerate(view.itertuples()):
                 fb = fb.replace(k, v)
             dots = "".join(swatch(c, 14) for c in (r.color1, r.color2) if isinstance(c, str) and c)
             dots = f'<span class="bf-dots">{dots}</span>' if dots else ""
+            if isinstance(getattr(r, "ref_size", None), str) and r.ref_size:
+                dots += f'<span class="bf-tag ref">Mẫu chuẩn · {esc(r.ref_size)}</span>'
             render(f"""<span class="bf-tag cat">{esc(CATEGORIES[r.category]['label'])}</span>{dots}
                        <div class="bf-item-name">{esc(r.name or 'Không tên')}</div>
                        <div class="bf-item-meta">{esc(r.brand or 'Chưa ghi hãng')} · lưu {esc(r.created_at)}<br>
@@ -83,12 +85,16 @@ with card("detail"):
         full, est = estimate_missing(body, weight)
         est = {z: v for z, v in est.items() if z in zones_cat}
         full = {z: v for z, v in full.items() if z in body or z in est or z == "height"}
+    # mẫu chuẩn khác cùng loại + kiểu dáng (không so món với chính nó)
+    personal = personal_bounds(state.refs(), full, it["category"], style, exclude_id=sel) if full else None
+    if personal is not None and not personal["bounds"]:
+        personal = None
     with left:
         if full is not None:
             off, n = state.brand_offset(it["brand"] or "", it["category"])
             result_view(full, chart, it["category"], it["chart_type"], bool(it["stretch"]), off, n,
                         key=f"tu_{sel}", hw=hw, weight=weight, estimated=frozenset(est),
-                        shape=body_shape(body), style=style)
+                        shape=body_shape(body), style=style, personal=personal)
         else:
             st.info("Nhập số đo ở trang Số đo cơ thể để xem độ vừa.")
     with right:
@@ -140,6 +146,35 @@ with card("detail"):
                 st.toast("Đã lưu màu")
                 st.rerun()
 
+        # ---------- Mẫu chuẩn ----------
+        render('<div class="bf-group">Mẫu chuẩn</div>')
+        cur = it.get("ref_size")
+        if it["chart_type"] != "garment" or not chart:
+            st.caption("Chỉ dùng được với món có bảng số đo thực của sản phẩm.")
+        elif cur and cur in chart:
+            sty_lbl = grp_styles.get(style, {}).get("label", "")
+            st.success(f"Đang là mẫu chuẩn (size {cur}). Món {CATEGORIES[it['category']]['label'].lower()}"
+                       f"{' · ' + sty_lbl if sty_lbl else ''} khác sẽ được so với món này.", icon=":material/verified:")
+            if full:
+                render('<div class="bf-taglist">' + "".join(
+                    f'<span class="bf-tag cat">{esc(ZONE_LABEL[z])} {v - full[z]:+.1f} cm</span>'
+                    for z, v in chart[cur].items() if full.get(z)) + "</div>")
+                st.caption("Độ dư của món mẫu = số đo món − số đo cơ thể hiện tại.")
+            if st.button("Bỏ mẫu chuẩn", key=f"unref_{sel}", icon=":material/remove_done:"):
+                state.set_ref(sel, None)
+                st.rerun()
+        else:
+            st.caption("Món này bạn đang mặc thấy vừa? Đặt làm mẫu chuẩn để app so các món cùng loại, cùng kiểu dáng "
+                       "với nó thay vì dùng mức chung.")
+            fbv = state.feedback(sel)
+            vua = [s for s, r in zip(fbv["size"], fbv["result"]) if r == "vua" and s in chart] if not fbv.empty else []
+            opts = list(chart)
+            ma, mb = st.columns([1, 1.3], vertical_alignment="bottom")
+            rs = ma.selectbox("Size mặc vừa", opts, index=opts.index(vua[0]) if vua else 0, key=f"refsz_{sel}")
+            if mb.button("Đặt làm mẫu chuẩn", key=f"setref_{sel}", icon=":material/verified:"):
+                state.set_ref(sel, rs)
+                st.rerun()
+
         render('<div class="bf-group">Phản hồi sau khi mặc</div>')
         st.caption("App lưu kèm dự đoán của nó cho size đã mua. Chỉ khi thực tế khác dự đoán, app mới "
                    "hiệu chỉnh cho các món cùng hãng và cùng loại.")
@@ -153,7 +188,7 @@ with card("detail"):
                 if full is not None:   # dự đoán trên bảng size gốc, chưa hiệu chỉnh theo hãng
                     res = evaluate(full, chart, it["category"], "vua", bool(it["stretch"]), it["chart_type"],
                                    0.0, hw=hw, weight=weight, estimated=frozenset(est),
-                                   shape=body_shape(body), style=style)
+                                   shape=body_shape(body), style=style, personal=personal)
                     v = size_verdict(next((r for r in res if r["size"] == size), None))
                     predicted = None if v == "na" else v
                 state.add_feedback(sel, size, result, note, predicted=predicted)

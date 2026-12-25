@@ -3,7 +3,11 @@ import math
 
 from .config import (BODY_TOL, CATEGORIES, EST_WEIGHT, HW_LABEL, HW_RULE, LENGTH_ZONES,
                      PANTS_CATS, PREF_SHIFT, SHOE_CATS, SHOE_OFFSET_SCALE, STRETCH_RELAX,
-                     STRETCH_SKIP, STYLES, TOP_CATS, UPPER_ZONES, ZONE_KIND, ZONE_LABEL)
+                     STRETCH_SKIP, STYLES, TOP_CATS, UPPER_ZONES, ZONE_KIND, ZONE_LABEL,
+                     default_style)
+
+REF_TOL = {"circ": 2.0, "len": 1.5}     # mẫu chuẩn: chấp nhận lệch ± so với món đang mặc vừa
+REF_WARN = {"circ": 4.0, "len": 3.0}    # lệch quá mức này so với mức chung → nhắc kiểm tra số đo
 
 
 def style_ease(category, zone, style):
@@ -17,7 +21,39 @@ def style_ease(category, zone, style):
     return lo + layer, hi + layer
 
 
-def bounds(category, zone, pref="vua", stretch=False, chart_type="garment", style=None):
+def personal_bounds(refs, body, category, style=None, exclude_id=None):
+    """Khoảng độ dư riêng của bạn, suy từ các món mẫu chuẩn CÙNG loại đồ và CÙNG kiểu dáng.
+
+    Độ dư của mẫu = số đo mẫu − số đo cơ thể; khoảng vừa = [nhỏ nhất − dung sai, lớn nhất + dung sai].
+    Vì món mới cũng trừ cùng số đo cơ thể, thực chất app đang so trực tiếp món mới với món mẫu.
+    """
+    st = style or default_style(category)
+    use = [r for r in refs if r["category"] == category and r.get("chart_type", "garment") == "garment"
+           and (r.get("style") or default_style(category)) == st and r["id"] != exclude_id]
+    out, stretch = {}, {}
+    for z in CATEGORIES[category]["ease"]:
+        have = [r for r in use if z in r["values"] and body.get(z)]
+        if not have:
+            continue
+        eases = [r["values"][z] - body[z] for r in have]
+        tol = REF_TOL[ZONE_KIND[z]]
+        out[z] = (round(min(eases) - tol, 1), round(max(eases) + tol, 1))
+        stretch[z] = any(r.get("stretch") for r in have)
+    return {"bounds": out, "refs": use, "stretch": stretch}
+
+
+def ref_warnings(personal, category, style=None):
+    """Vùng có khoảng mẫu chuẩn lệch xa mức chung → [(vùng, chênh cm)] (thường do số đo cơ thể sai)."""
+    out = []
+    for z, (lo, hi) in (personal or {}).get("bounds", {}).items():
+        glo, ghi, _ = bounds(category, z, "vua", False, "garment", style)
+        diff = (lo + hi) / 2 - (glo + ghi) / 2
+        if abs(diff) > REF_WARN[ZONE_KIND[z]]:
+            out.append((z, round(diff, 1)))
+    return out
+
+
+def bounds(category, zone, pref="vua", stretch=False, chart_type="garment", style=None, personal=None):
     """Khoảng độ dư chấp nhận (lo, hi) và trọng số của một vùng."""
     lo, hi, w = CATEGORIES[category]["ease"][zone]
     kind = ZONE_KIND[zone]
@@ -25,10 +61,13 @@ def bounds(category, zone, pref="vua", stretch=False, chart_type="garment", styl
     if chart_type == "body":
         lo, hi = BODY_TOL["foot"] if category in SHOE_CATS else BODY_TOL[kind]
         shift *= 0.5
+    elif personal and zone in personal["bounds"]:
+        lo, hi = personal["bounds"][zone]
     elif style_ease(category, zone, style):
         lo, hi = style_ease(category, zone, style)
     lo, hi = lo + shift, hi + shift
-    if stretch and kind == "circ" and zone not in STRETCH_SKIP:
+    ref_stretch = bool(personal and chart_type != "body" and personal["stretch"].get(zone))
+    if stretch and kind == "circ" and zone not in STRETCH_SKIP and not ref_stretch:
         lo -= STRETCH_RELAX
     return lo, hi, w
 
@@ -64,7 +103,7 @@ def size_order(chart, hw=None):
 
 
 def evaluate(body, chart, category, pref="vua", stretch=False, chart_type="garment",
-             offset=0.0, hw=None, weight=None, estimated=(), shape=None, style=None):
+             offset=0.0, hw=None, weight=None, estimated=(), shape=None, style=None, personal=None):
     """
     body  = {'chest': 92, ...}                 (có thể gồm số đo ước lượng)
     chart = {'M': {'chest': 100, ...}, ...}    số đo theo vùng (cm)
@@ -76,7 +115,7 @@ def evaluate(body, chart, category, pref="vua", stretch=False, chart_type="garme
     """
     hw = hw or {}
     mult = (shape or {}).get("mult", {})
-    personal = {"height": body.get("height"), "weight": weight}
+    me = {"height": body.get("height"), "weight": weight}
     results = []
     for size in size_order(chart, hw):
         zones = chart.get(size, {})
@@ -84,7 +123,7 @@ def evaluate(body, chart, category, pref="vua", stretch=False, chart_type="garme
         for z in CATEGORIES[category]["ease"]:
             if z not in zones or not body.get(z):
                 continue
-            lo, hi, w = bounds(category, z, pref, stretch, chart_type, style)
+            lo, hi, w = bounds(category, z, pref, stretch, chart_type, style, personal)
             w *= mult.get(z, 1.0) * (EST_WEIGHT if z in estimated else 1.0)
             garment = zones[z] + zone_offset(category, z, offset)
             ease = garment - body[z]
@@ -95,9 +134,10 @@ def evaluate(body, chart, category, pref="vua", stretch=False, chart_type="garme
             status = "vua" if p == 0 else ("chat" if ease < lo else "rong")
             detail[z] = {"body": body[z], "garment": round(garment, 1),
                          "ease": round(ease, 1), "lo": lo, "hi": hi, "est": z in estimated,
+                         "ref": bool(personal and chart_type != "body" and z in personal["bounds"]),
                          "status": status, "penalty": round(p * w, 2)}
         for m, (lo, hi) in hw.get(size, {}).items():
-            v = personal.get(m)
+            v = me.get(m)
             if not v:
                 continue
             unit_pen, w = HW_RULE[m]

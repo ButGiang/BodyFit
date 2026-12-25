@@ -196,7 +196,7 @@ def init(c):
     # Nâng cấp CSDL cũ: thêm cột mới nếu chưa có (dữ liệu cũ giữ nguyên)
     items_cols, fb_cols = c.columns("items"), c.columns("feedback")
     with c.tx() as t:
-        for col in ("style", "color1", "color2"):
+        for col in ("style", "color1", "color2", "ref_size"):
             if col not in items_cols:
                 t.execute(f"ALTER TABLE items ADD COLUMN {col} TEXT")
         if "predicted" not in fb_cols:
@@ -257,16 +257,17 @@ def body_long(c):
 
 # ---------- đồ / bảng size ----------
 def save_item(c, category, brand, name, url, stretch, chart_type, chart, note="", hw=None,
-              style=None, color1=None, color2=None):
+              style=None, color1=None, color2=None, ref_size=None):
     hw = hw or {}
     order = list(dict.fromkeys([*chart, *hw]))
     with c.tx() as t:
         iid = t.insert(
             """INSERT INTO items(category, brand, name, url, stretch, chart_type, note, style,
-                                 color1, color2)
-               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                                 color1, color2, ref_size)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
             (category, brand or None, name or None, url or None, int(bool(stretch)),
-             chart_type, note or None, style or None, color1 or None, color2 or None))
+             chart_type, note or None, style or None, color1 or None, color2 or None,
+             ref_size if ref_size in chart else None))
         t.executemany(
             "INSERT INTO chart_values(item_id, size, pos, zone, value_cm) VALUES (?,?,?,?,?)",
             [(iid, size, order.index(size), z, v) for size, zs in chart.items() for z, v in zs.items()])
@@ -280,7 +281,7 @@ def save_item(c, category, brand, name, url, stretch, chart_type, chart, note=""
 def list_items(c):
     return c.df("""
         SELECT i.id, i.category, i.brand, i.name, i.url, i.chart_type, i.stretch, i.style, i.created_at,
-               i.color1, i.color2,
+               i.color1, i.color2, i.ref_size,
                (SELECT GROUP_CONCAT(f.size || ':' || f.result, ', ')
                   FROM feedback f WHERE f.item_id = i.id) AS feedback
         FROM items i ORDER BY i.id DESC""")
@@ -304,6 +305,27 @@ def get_hw(c, iid):
                                     WHERE item_id = ? ORDER BY pos, size""", (iid,)):
         hw.setdefault(size, {})[m] = (lo, hi)
     return hw
+
+
+def set_ref(c, iid, size):
+    """Đặt (size) hoặc bỏ (None) món đồ làm mẫu chuẩn."""
+    with c.tx() as t:
+        t.execute("UPDATE items SET ref_size = ? WHERE id = ?", (size or None, iid))
+
+
+def list_refs(c):
+    """Các món mẫu chuẩn kèm số đo của đúng size đã chọn."""
+    out = {}
+    for iid, cat, sty, stc, ct, br, nm, rs, z, v in c.rows("""
+            SELECT i.id, i.category, i.style, i.stretch, i.chart_type, i.brand, i.name, i.ref_size,
+                   cv.zone, cv.value_cm
+            FROM items i JOIN chart_values cv ON cv.item_id = i.id AND cv.size = i.ref_size
+            WHERE i.ref_size IS NOT NULL ORDER BY i.id"""):
+        d = out.setdefault(iid, {"id": iid, "category": cat, "style": sty, "stretch": bool(stc),
+                                 "chart_type": ct, "size": rs, "values": {},
+                                 "label": " · ".join(x for x in (br, nm) if x) or f"Món #{iid}"})
+        d["values"][z] = v
+    return list(out.values())
 
 
 def delete_item(c, iid):

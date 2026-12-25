@@ -21,6 +21,9 @@ Python · Streamlit · SQLite · Gemini (tuỳ chọn)</p>
   - Ước lượng vùng chưa đo từ chiều cao, cân nặng và các vùng đã đo (tính nửa trọng số, có đánh dấu).
   - Nhận diện dáng người theo độ chênh ngực − eo: thể thao → slim fit, cân đối → regular,
     đầy bụng → regular/relaxed. Dáng người làm tăng trọng số vùng quan trọng khi chấm size.
+- **Mẫu chuẩn:** đánh dấu món bạn đang mặc vừa (ở Tủ đồ hoặc khi lưu ở Kiểm tra đồ). Các món cùng loại và
+  cùng kiểu dáng sẽ được so với món đó (±2 cm số đo vòng, ±1,5 cm số đo dài) thay cho khoảng chung;
+  app nhắc đo lại nếu mẫu lệch quá xa mức chung.
 - **Tủ đồ:** lưu món đã kiểm tra, ghi phản hồi chật / vừa / rộng. App lưu kèm dự đoán của nó và chỉ hiệu chỉnh
   theo hãng khi thực tế khác dự đoán (chỉ cộng vào số đo vòng; giày dép thu nhỏ còn 1/4, chỉ chiều dài chân).
 - **Dữ liệu & cài đặt:** sao lưu / khôi phục file `.json` (nhận cả file `.db` cũ để chuyển dữ liệu lên máy chủ).

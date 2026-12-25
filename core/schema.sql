@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS items (
   style      TEXT,
   color1     TEXT,
   color2     TEXT,
+  ref_size   TEXT,            -- size đang dùng làm mẫu chuẩn (NULL = không)
   note       TEXT,
   created_at TEXT NOT NULL DEFAULT (date('now', 'localtime'))
 );

@@ -438,3 +438,61 @@ def test_auth():
     assert check_login(" Giang ", "mat-khau-123", "giang", h)
     assert not check_login("khac", "mat-khau-123", "giang", h) and not check_login("giang", "x", "giang", h)
     assert not check_login("", "mat-khau-123", "", h)
+
+
+# ---------- mẫu chuẩn ----------
+REFS = [{"id": 1, "category": "ao", "style": "regular", "stretch": False, "chart_type": "garment",
+         "values": {"chest": 104, "shoulder": 48}},
+        {"id": 2, "category": "ao", "style": "oversize", "stretch": False, "chart_type": "garment",
+         "values": {"chest": 120}},
+        {"id": 3, "category": "polo", "style": "regular", "stretch": False, "chart_type": "garment",
+         "values": {"chest": 98}}]
+
+
+def test_personal_bounds_same_category_and_style():
+    from core.fit import personal_bounds
+    p = personal_bounds(REFS, {"chest": 92, "shoulder": 47}, "ao", "regular")
+    assert [r["id"] for r in p["refs"]] == [1]
+    assert p["bounds"] == {"chest": (10.0, 14.0), "shoulder": (-0.5, 2.5)}
+    assert personal_bounds(REFS, {"chest": 92}, "ao", "regular", exclude_id=1)["bounds"] == {}
+    assert personal_bounds(REFS, {"chest": 92}, "ao", None)["refs"][0]["id"] == 1     # None → kiểu mặc định
+
+
+def test_evaluate_with_reference_changes_pick():
+    from core.fit import personal_bounds
+    body = {"chest": 92, "shoulder": 47}
+    chart = {"M": {"chest": 100, "shoulder": 46}, "L": {"chest": 104, "shoulder": 48}}
+    assert evaluate(body, chart, "ao", style="regular")[0]["size"] == "M"
+    p = personal_bounds(REFS, body, "ao", "regular")
+    r = evaluate(body, chart, "ao", style="regular", personal=p)
+    assert r[0]["size"] == "L" and r[0]["detail"]["chest"]["ref"]
+    assert {x["size"]: x for x in r}["M"]["detail"]["chest"]["status"] == "chat"
+    # bảng "số đo cơ thể phù hợp" không dùng mẫu chuẩn
+    rb = evaluate(body, {"M": {"chest": 92}}, "ao", chart_type="body", personal=p)
+    assert not rb[0]["detail"]["chest"]["ref"]
+
+
+def test_reference_stretch_and_warning():
+    from core.fit import personal_bounds, ref_warnings
+    body = {"chest": 92, "shoulder": 47}
+    p = personal_bounds(REFS, body, "ao", "regular")
+    lo_plain = bounds("ao", "chest", stretch=False, personal=p)[0]
+    assert bounds("ao", "chest", stretch=True, personal=p)[0] == lo_plain - 4     # món mới co giãn, mẫu thì không
+    ps = personal_bounds([dict(REFS[0], stretch=True)], body, "ao", "regular")
+    assert bounds("ao", "chest", stretch=True, personal=ps)[0] == lo_plain        # mẫu đã co giãn → không nới thêm
+    assert ref_warnings(p, "ao", "regular") == []
+    far = personal_bounds([dict(REFS[0], values={"shoulder": 55})], body, "ao", "regular")
+    assert ref_warnings(far, "ao", "regular")[0][0] == "shoulder"
+
+
+def test_db_reference_roundtrip(tmp_path):
+    from core.db import list_refs, set_ref
+    c = connect(tmp_path / "r.db"); init(c)
+    a = save_item(c, "ao", "Uniqlo", "Tee", "", False, "garment", SHIRT, style="regular", ref_size="L")
+    b = save_item(c, "ao", "X", "Y", "", False, "garment", SHIRT, ref_size="XXXL")    # size không có → bỏ
+    refs = list_refs(c)
+    assert len(refs) == 1 and refs[0]["id"] == a and refs[0]["values"] == SHIRT["L"]
+    assert refs[0]["label"] == "Uniqlo · Tee"
+    set_ref(c, b, "M"); set_ref(c, a, None)
+    assert [r["id"] for r in list_refs(c)] == [b]
+    assert list_items(c).set_index("id").loc[b, "ref_size"] == "M"

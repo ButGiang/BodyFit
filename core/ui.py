@@ -4,7 +4,8 @@ import streamlit as st
 
 from .config import (CATEGORIES, HW_LABEL, HW_UNIT, PANTS_CATS, PREF_LABEL, RESULT_LABEL,
                      SHOE_CATS, SHOE_OFFSET_SCALE, STATUS_ICON, STYLES, TOP_CATS, ZONE_LABEL)
-from .fit import evaluate, label_of, overall_label, size_conflicts, size_order, size_verdict
+from .fit import (evaluate, label_of, overall_label, ref_warnings, size_conflicts, size_order,
+                  size_verdict)
 from .style import esc, fmt, render
 
 HW_STATUS = {"vua": "Trong khoảng", "chat": "Vượt khoảng", "rong": "Dưới khoảng"}
@@ -30,6 +31,8 @@ def _track(lo, hi, value, status):
 def zone_bar(zone, d):
     lo, hi, e, s = d["lo"], d["hi"], d["ease"], d["status"]
     est = ' <span class="bf-tag est">ước lượng</span>' if d.get("est") else ""
+    est += ' <span class="bf-tag ref">mẫu chuẩn</span>' if d.get("ref") else ""
+    rng_label = "Theo mẫu chuẩn" if d.get("ref") else "Độ dư hợp lý"
     body_txt = f"≈ {fmt(d['body'])}" if d.get("est") else fmt(d["body"])
     return f"""<div class="bf-zone">
       <div class="bf-zone-head"><span>{esc(ZONE_LABEL[zone])}{est}</span>
@@ -37,7 +40,7 @@ def zone_bar(zone, d):
       {_track(lo, hi, e, s)}
       <div class="bf-zone-foot"><span>Cơ thể: <b>{body_txt} cm</b></span>
         <span>Món đồ: <b>{fmt(d['garment'])} cm</b></span>
-        <span>Độ dư hợp lý: {lo:+.1f} → {hi:+.1f} cm</span></div></div>"""
+        <span>{rng_label}: {lo:+.1f} → {hi:+.1f} cm</span></div></div>"""
 
 
 def hw_bar(metric, d):
@@ -58,13 +61,13 @@ def shape_box(shape):
 
 @st.fragment
 def result_view(body, chart, category, chart_type, stretch, offset=0.0, n_feedback=0, key="rv",
-                hw=None, weight=None, estimated=(), shape=None, style=None):
+                hw=None, weight=None, estimated=(), shape=None, style=None, personal=None):
     """Là fragment: đổi 'kiểu mặc' chỉ chạy lại phần này, không chạy lại cả trang."""
     hw = hw or {}
     pref = st.segmented_control("Bạn thích mặc", list(PREF_LABEL), default="vua",
                                 format_func=PREF_LABEL.get, key=f"{key}_pref") or "vua"
     res = evaluate(body, chart, category, pref, stretch, chart_type, offset,
-                   hw=hw, weight=weight, estimated=estimated, shape=shape, style=style)
+                   hw=hw, weight=weight, estimated=estimated, shape=shape, style=style, personal=personal)
     ok = [r for r in res if r["n"] > 0]
     if not ok:
         st.warning("Không có vùng đo nào để so sánh. Kiểm tra lại số đo cơ thể, cân nặng "
@@ -79,6 +82,8 @@ def result_view(body, chart, category, chart_type, stretch, offset=0.0, n_feedba
     grp = STYLES.get(CATEGORIES[category]["group"], {})
     if style in grp:
         sub += f" · kiểu {grp[style]['label']}"
+    if personal and any(d.get("ref") for d in best["detail"].values()):
+        sub += f" · so với {len(personal['refs'])} mẫu chuẩn của bạn"
     n_est = sum(1 for d in best["detail"].values() if d.get("est"))
     if n_est:
         sub += f" · {n_est} vùng dùng số ước lượng"
@@ -115,6 +120,12 @@ def result_view(body, chart, category, chart_type, stretch, offset=0.0, n_feedba
                f'<ul>{tips}</ul></div>')
 
     # Dáng người chủ yếu ảnh hưởng áo; với quần chỉ đáng nhắc khi đầy bụng (eo quan trọng hơn)
+    warn = ref_warnings(personal, category, style) if chart_type == "garment" else []
+    if warn:
+        txt = ", ".join(f"{label_of(z)} {d:+.1f} cm" for z, d in warn)
+        render(f'<div class="bf-note warn"><b>Mẫu chuẩn lệch nhiều so với mức chung</b><br>{esc(txt)}. '
+               'Nếu bạn vẫn mặc món mẫu thấy vừa, có thể số đo cơ thể ở vùng này chưa chính xác. Nên đo lại.</div>')
+
     if shape and (category in TOP_CATS or (category in PANTS_CATS and shape["key"] == "day_bung")):
         render(shape_box(shape))
 
