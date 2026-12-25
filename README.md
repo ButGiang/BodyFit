@@ -21,6 +21,8 @@ Python · Streamlit · SQLite · Gemini (tuỳ chọn)</p>
   - Ước lượng vùng chưa đo từ chiều cao, cân nặng và các vùng đã đo (tính nửa trọng số, có đánh dấu).
   - Nhận diện dáng người theo độ chênh ngực − eo: thể thao → slim fit, cân đối → regular,
     đầy bụng → regular/relaxed. Dáng người làm tăng trọng số vùng quan trọng khi chấm size.
+- **Ảnh sản phẩm:** dán link ảnh (không tốn dung lượng) hoặc tải ảnh lên, ảnh được nén còn ~20–60 KB
+  (WebP, tối đa 480 px) và lưu trong CSDL. Hiện ở thẻ Tủ đồ, trang chi tiết, trình phối đồ; dùng được để lấy màu.
 - **Mẫu chuẩn:** đánh dấu món bạn đang mặc vừa (ở Tủ đồ hoặc khi lưu ở Kiểm tra đồ). Các món cùng loại và
   cùng kiểu dáng sẽ được so với món đó (±2 cm số đo vòng, ±1,5 cm số đo dài) thay cho khoảng chung;
   app nhắc đo lại nếu mẫu lệch quá xa mức chung.
@@ -93,6 +95,7 @@ core/auth.py        băm & kiểm tra mật khẩu
 core/state.py       cache + kết nối cho Streamlit
 core/scan.py        đọc ảnh bảng size bằng Gemini
 core/colors.py      bảng màu, chấm điểm phối màu, gợi ý, hình phẳng (SVG)
+core/images.py      nén ảnh sản phẩm, thẻ <img> an toàn
 core/color_ui.py    ô chọn màu dùng chung
 core/style.py       theme CSS và khối HTML
 core/ui.py          khối hiển thị kết quả

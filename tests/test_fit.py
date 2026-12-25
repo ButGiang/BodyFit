@@ -375,7 +375,7 @@ def test_pg_schema_matches_sqlite():
     from core.db import SCHEMA
     a = _schema_tables(SCHEMA["sqlite"].read_text("utf-8"))
     b = _schema_tables(SCHEMA["pg"].read_text("utf-8"))
-    assert a == b and len(a) == 10
+    assert a == b and len(a) == 11
 
 
 def test_json_backup_roundtrip(tmp_path):
@@ -526,3 +526,55 @@ def test_update_item(tmp_path):
     it = get_item(c, a)
     assert it["name"] == "Tee 2" and it["style"] == "slim" and it["stretch"] == 1 and it["ref_size"] is None
     assert get_hw(c, a) == {"M": {"height": (160, 170)}} and list_refs(c) == []
+
+
+# ---------- ảnh sản phẩm ----------
+def _png(w=1600, h=1200, mode="RGB"):
+    import io, random
+    from PIL import Image
+    img = Image.new(mode, (w, h), (200, 30, 30, 120) if mode == "RGBA" else (200, 30, 30))
+    px = img.load(); rnd = random.Random(1)
+    for _ in range(20000):                       # nhiễu để ảnh khó nén như ảnh chụp
+        x, y = rnd.randrange(w), rnd.randrange(h)
+        px[x, y] = tuple(rnd.randrange(256) for _ in range(len(mode)))
+    buf = io.BytesIO(); img.save(buf, "PNG"); return buf.getvalue()
+
+
+def test_make_thumb_small():
+    from core.images import data_uri, make_thumb, thumb_bytes
+    raw = _png()
+    t = make_thumb(raw)
+    assert max(t["width"], t["height"]) == 480 and t["size"] <= 60_000 and t["size"] < len(raw) / 5
+    assert data_uri(t).startswith("data:image/") and len(thumb_bytes(t)) == t["size"]
+    assert make_thumb(_png(300, 200, "RGBA"))["width"] == 300               # ảnh nhỏ không phóng to
+
+
+def test_clean_url_and_src():
+    from core.images import clean_url, img_tag, item_src, looks_like_page
+    assert clean_url(" https://cf.shopee.vn/file/abc ") == "https://cf.shopee.vn/file/abc"
+    assert clean_url("javascript:alert(1)") is None and clean_url('https://x.com/a"onerror="x') is None
+    assert not looks_like_page("https://cf.shopee.vn/file/abc") and not looks_like_page("https://x.vn/a.JPG?w=1")
+    assert looks_like_page("https://shopee.vn/quan-kaki-i.123.456")
+    assert 'referrerpolicy="no-referrer"' in img_tag("https://x.vn/a.jpg", "c")
+    assert item_src(1, "https://x.vn/a.jpg", {1: {"mime": "image/webp", "data": "AA=="}}).startswith("data:")
+    assert item_src(2, "https://x.vn/a.jpg", {}) == "https://x.vn/a.jpg" and item_src(3, "bad", {}) is None
+    assert clean_url(float("nan")) is None and clean_url(None) is None
+
+
+def test_db_images_and_backup(tmp_path):
+    from core.db import get_images, image_stats, set_image_url, set_item_image, delete_item
+    from core.images import make_thumb
+    c = connect(tmp_path / "i.db"); init(c)
+    a = save_item(c, "ao", "A", "Tee", "", False, "garment", SHIRT, image_url="https://x.vn/a.jpg")
+    b = save_item(c, "ao", "B", "Tee", "", False, "garment", SHIRT)
+    th = make_thumb(_png(800, 600))
+    set_item_image(c, b, th)
+    assert get_images(c)[b]["data"] == th["data"]
+    assert image_stats(c) == {"uploaded": 1, "bytes": th["size"], "links": 1}
+    assert list_items(c).set_index("id").loc[a, "image_url"] == "https://x.vn/a.jpg"
+    c2 = connect(tmp_path / "j.db"); init(c2); restore(c2, backup_bytes(c))
+    assert get_images(c2)[b]["data"] == th["data"]
+    set_image_url(c, a, None); set_item_image(c, b, None)
+    assert image_stats(c) == {"uploaded": 0, "bytes": 0, "links": 0}
+    set_item_image(c, b, th); delete_item(c, b)
+    assert get_images(c) == {}                                              # xoá món → xoá ảnh

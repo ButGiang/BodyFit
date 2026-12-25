@@ -21,7 +21,7 @@ HERE = Path(__file__).parent
 SCHEMA = {"sqlite": HERE / "schema.sql", "pg": HERE / "schema_pg.sql"}
 FEEDBACK_SCORE = {"chat": -2.0, "vua": 0.0, "rong": 2.0}
 # Thứ tự bảng theo khoá ngoại (cha trước, con sau) — dùng cho sao lưu / khôi phục
-TABLES = ["sessions", "body_values", "items", "chart_values", "chart_ranges", "feedback",
+TABLES = ["sessions", "body_values", "items", "item_images", "chart_values", "chart_ranges", "feedback",
           "outfits", "outfit_layers", "settings"]
 ID_TABLES = ["sessions", "items", "feedback", "outfits"]
 IDLE_PING = 60            # giây: lâu không dùng thì kiểm tra lại kết nối Postgres (Neon tự ngắt khi rảnh)
@@ -196,7 +196,7 @@ def init(c):
     # Nâng cấp CSDL cũ: thêm cột mới nếu chưa có (dữ liệu cũ giữ nguyên)
     items_cols, fb_cols = c.columns("items"), c.columns("feedback")
     with c.tx() as t:
-        for col in ("style", "color1", "color2", "ref_size"):
+        for col in ("style", "color1", "color2", "ref_size", "image_url"):
             if col not in items_cols:
                 t.execute(f"ALTER TABLE items ADD COLUMN {col} TEXT")
         if "predicted" not in fb_cols:
@@ -257,17 +257,17 @@ def body_long(c):
 
 # ---------- đồ / bảng size ----------
 def save_item(c, category, brand, name, url, stretch, chart_type, chart, note="", hw=None,
-              style=None, color1=None, color2=None, ref_size=None):
+              style=None, color1=None, color2=None, ref_size=None, image_url=None):
     hw = hw or {}
     order = list(dict.fromkeys([*chart, *hw]))
     with c.tx() as t:
         iid = t.insert(
             """INSERT INTO items(category, brand, name, url, stretch, chart_type, note, style,
-                                 color1, color2, ref_size)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                                 color1, color2, ref_size, image_url)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
             (category, brand or None, name or None, url or None, int(bool(stretch)),
              chart_type, note or None, style or None, color1 or None, color2 or None,
-             ref_size if ref_size in chart else None))
+             ref_size if ref_size in chart else None, image_url or None))
         t.executemany(
             "INSERT INTO chart_values(item_id, size, pos, zone, value_cm) VALUES (?,?,?,?,?)",
             [(iid, size, order.index(size), z, v) for size, zs in chart.items() for z, v in zs.items()])
@@ -281,7 +281,7 @@ def save_item(c, category, brand, name, url, stretch, chart_type, chart, note=""
 def list_items(c):
     return c.df("""
         SELECT i.id, i.category, i.brand, i.name, i.url, i.chart_type, i.stretch, i.style, i.created_at,
-               i.color1, i.color2, i.ref_size,
+               i.color1, i.color2, i.ref_size, i.image_url,
                (SELECT GROUP_CONCAT(f.size || ':' || f.result, ', ')
                   FROM feedback f WHERE f.item_id = i.id) AS feedback
         FROM items i ORDER BY i.id DESC""")
@@ -328,6 +328,32 @@ def update_item(c, iid, brand, name, url, stretch, chart_type, chart, hw=None, s
         t.executemany(
             "INSERT INTO chart_ranges(item_id, size, pos, metric, lo, hi) VALUES (?,?,?,?,?,?)",
             [(iid, size, order.index(size), m, lo, hi) for size, r in hw.items() for m, (lo, hi) in r.items()])
+
+
+def set_image_url(c, iid, url):
+    with c.tx() as t:
+        t.execute("UPDATE items SET image_url = ? WHERE id = ?", (url or None, iid))
+
+
+def set_item_image(c, iid, thumb):
+    """Lưu (thumb = dict từ images.make_thumb) hoặc xoá (None) ảnh tải lên của một món."""
+    with c.tx() as t:
+        t.execute("DELETE FROM item_images WHERE item_id = ?", (iid,))
+        if thumb:
+            t.execute("INSERT INTO item_images(item_id, mime, data, width, height, size) VALUES (?,?,?,?,?,?)",
+                      (iid, thumb["mime"], thumb["data"], thumb.get("width"), thumb.get("height"), thumb.get("size")))
+
+
+def get_images(c):
+    """{item_id: thumb} của mọi ảnh tải lên."""
+    return {r[0]: {"mime": r[1], "data": r[2], "width": r[3], "height": r[4], "size": r[5]}
+            for r in c.rows("SELECT item_id, mime, data, width, height, size FROM item_images")}
+
+
+def image_stats(c):
+    r = c.rows("SELECT COUNT(*), COALESCE(SUM(size), 0) FROM item_images")[0]
+    n_url = c.rows("SELECT COUNT(*) FROM items WHERE image_url IS NOT NULL")[0][0]
+    return {"uploaded": int(r[0]), "bytes": int(r[1]), "links": int(n_url)}
 
 
 def set_ref(c, iid, size):

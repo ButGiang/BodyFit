@@ -33,9 +33,20 @@ CREATE TABLE IF NOT EXISTS items (
   style      TEXT,
   color1     TEXT,
   color2     TEXT,
-  ref_size   TEXT,            -- size đang dùng làm mẫu chuẩn (NULL = không)
+  ref_size   TEXT,
+  image_url  TEXT,             -- link ảnh sản phẩm (không tốn dung lượng)            -- size đang dùng làm mẫu chuẩn (NULL = không)
   note       TEXT,
   created_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')
+);
+
+-- Ảnh sản phẩm tải lên (đã nén ~20–60 KB, base64). Ảnh theo link chỉ lưu ở items.image_url
+CREATE TABLE IF NOT EXISTS item_images (
+  item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+  mime    TEXT NOT NULL,
+  data    TEXT NOT NULL,
+  width   INTEGER,
+  height  INTEGER,
+  size    INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS chart_values (

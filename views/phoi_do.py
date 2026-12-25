@@ -8,6 +8,7 @@ from core.colors import (DEFAULT_CAT, DEFAULT_COLOR, LAYER_CATS, LAYER_LABEL, LA
                          SKIN_QUIZ, flatlay_svg, info, random_outfits, rank_items, score_label,
                          score_outfit, skin_from_quiz, suggest_colors)
 from core.config import CATEGORIES
+from core.images import img_tag, item_src
 from core.style import card, card_title, empty_state, esc, fmt, page_header, render
 
 page_header("Phối đồ", "Chọn màu từng lớp, xem bộ đồ và điểm hài hoà màu sắc. Gợi ý và phối ngẫu nhiên từ tủ đồ.")
@@ -21,6 +22,9 @@ def _s(v):
     return v if isinstance(v, str) and v else None
 
 
+THUMBS = state.images()
+
+
 def wardrobe():
     """{lớp: [món đã gắn màu]}"""
     pool, no_color = {l: [] for l in LAYERS}, 0
@@ -30,7 +34,7 @@ def wardrobe():
             no_color += 1
             continue
         d = {"id": int(r.id), "cat": r.category, "c1": c1, "c2": _s(getattr(r, "color2", None)),
-             "style": _s(r.style),
+             "style": _s(r.style), "img": item_src(int(r.id), getattr(r, "image_url", None), THUMBS),
              "label": " · ".join(x for x in (_s(r.brand), _s(r.name)) if x) or f"Món #{r.id}"}
         for l in LAYERS:
             if r.category in LAYER_CATS[l]:
@@ -95,7 +99,8 @@ def layer_editor(l, prefix="pd", allow_none=True):
                            label_visibility="collapsed")
         d = BY_ID[iid]
         names = " + ".join(info(c)["name"] for c in (d["c1"], d["c2"]) if c)
-        render(f'<div class="bf-card-sub">{swatch(d["c1"], 16)}{swatch(d["c2"], 16)}{esc(names)} · '
+        pic = img_tag(d["img"], "bf-thumb", d["label"]) if d.get("img") else ""
+        render(f'<div class="bf-card-sub">{pic}{swatch(d["c1"], 16)}{swatch(d["c2"], 16)}{esc(names)} · '
                f'{esc(CATEGORIES[d["cat"]]["label"])}</div>')
         return dict(d)
     cats = LAYER_CATS[l]

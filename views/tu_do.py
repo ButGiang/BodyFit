@@ -9,7 +9,8 @@ from core.color_ui import color_chip, color_select, set_color, swatch
 from core.colors import dominant_colors, info
 from core.fit import (df_to_chart, df_to_hw, evaluate, hw_to_rows, mm_cells, personal_bounds, size_order,
                       size_verdict)
-from core.style import card, card_title, empty_state, esc, fmt, page_header, render
+from core.images import clean_url, data_uri, img_tag, item_src, looks_like_page, make_thumb, thumb_bytes
+from core.style import card, card_title, empty_state, esc, fmt, icon, page_header, render
 from core.ui import result_view
 
 page_header("Tủ đồ", "Những món đã kiểm tra. Ghi phản hồi sau khi mặc để lần sau gợi ý chuẩn hơn.")
@@ -37,6 +38,7 @@ if ss.get("tu_sel") not in set(view["id"].astype(int)):
 sel = ss["tu_sel"]
 
 FB_VN = {"chat": "chật", "vua": "vừa", "rong": "rộng"}
+THUMBS = state.images()
 cols = st.columns(3, gap="medium")
 for i, r in enumerate(view.itertuples()):
     with cols[i % 3]:
@@ -48,7 +50,10 @@ for i, r in enumerate(view.itertuples()):
             dots = f'<span class="bf-dots">{dots}</span>' if dots else ""
             if isinstance(getattr(r, "ref_size", None), str) and r.ref_size:
                 dots += f'<span class="bf-tag ref">Mẫu chuẩn · {esc(r.ref_size)}</span>'
-            render(f"""<span class="bf-tag cat">{esc(CATEGORIES[r.category]['label'])}</span>{dots}
+            src = item_src(int(r.id), getattr(r, "image_url", None), THUMBS)
+            pic = (f'<div class="bf-item-img">{img_tag(src, "", r.name or "")}</div>' if src else
+                   f'<div class="bf-item-img empty">{icon("shirt", "#C7CDDA", 40)}</div>')
+            render(f"""{pic}<span class="bf-tag cat">{esc(CATEGORIES[r.category]['label'])}</span>{dots}
                        <div class="bf-item-name">{esc(r.name or 'Không tên')}</div>
                        <div class="bf-item-meta">{esc(r.brand or 'Chưa ghi hãng')} · lưu {esc(r.created_at)}<br>
                        Phản hồi: {esc(fb or 'chưa có')}</div>""")
@@ -155,6 +160,10 @@ with card("detail"):
         else:
             st.info("Nhập số đo ở trang Số đo cơ thể để xem độ vừa.")
     with right:
+        saved_thumb = THUMBS.get(sel)
+        src = item_src(sel, it.get("image_url"), THUMBS)
+        if src:
+            render(f'<div class="bf-detail-img">{img_tag(src, "", it.get("name") or "")}</div>')
         zones = [z for z in CATEGORIES[it["category"]]["ease"] if any(z in v for v in chart.values())]
         if chart:
             render('<div class="bf-group">Bảng size đã lưu (cm)</div>')
@@ -167,6 +176,42 @@ with card("detail"):
                                         "Cân nặng (kg)": rng(r, "weight")} for s, r in hw.items()]),
                          hide_index=True)
 
+        # ---------- Ảnh sản phẩm ----------
+        render('<div class="bf-group">Ảnh sản phẩm</div>')
+        iv = ss.setdefault(f"iv_{sel}", 0)
+        with st.form(f"img_{sel}_{iv}"):
+            nurl = st.text_input("Link ảnh", it.get("image_url") or "", placeholder="https://…/anh.jpg",
+                                 help="Chuột phải vào ảnh sản phẩm → 'Sao chép địa chỉ hình ảnh'.")
+            nup = st.file_uploader("Hoặc tải ảnh lên / chụp ảnh (tự nén còn khoảng 20–60 KB)",
+                                   type=["png", "jpg", "jpeg", "webp"])
+            fa, fb_ = st.columns(2)
+            save_img = fa.form_submit_button("Lưu ảnh", icon=":material/image:")
+            del_img = fb_.form_submit_button("Xoá ảnh", icon=":material/hide_image:",
+                                             disabled=not (saved_thumb or it.get("image_url")))
+        if saved_thumb:
+            st.caption(f"Đang dùng ảnh tải lên ({saved_thumb['size'] / 1024:.0f} KB, ưu tiên hơn link ảnh).")
+        if save_img:
+            u = clean_url(nurl)
+            if nurl.strip() and not u:
+                st.error("Link ảnh phải bắt đầu bằng http:// hoặc https://")
+            else:
+                try:
+                    if nup is not None:
+                        state.set_item_image(sel, make_thumb(nup.getvalue()))
+                    state.set_image_url(sel, u)
+                except Exception as e:
+                    st.error(f"Không đọc được ảnh: {e}")
+                else:
+                    if u and looks_like_page(u) and nup is None and not saved_thumb:
+                        st.toast("Đã lưu link. Nếu ảnh không hiện, hãy dùng link của chính tấm ảnh.")
+                    ss[f"iv_{sel}"] = iv + 1
+                    st.rerun()
+        if del_img:
+            state.set_item_image(sel, None)
+            state.set_image_url(sel, None)
+            ss[f"iv_{sel}"] = iv + 1
+            st.rerun()
+
         # ---------- Màu sắc ----------
         render('<div class="bf-group">Màu sắc</div>')
         kc1, kc2 = f"tu_c1_{sel}", f"tu_c2_{sel}"
@@ -178,14 +223,18 @@ with card("detail"):
         with st.expander("Lấy màu từ ảnh sản phẩm", icon=":material/colorize:"):
             up = st.file_uploader("Ảnh sản phẩm", type=["png", "jpg", "jpeg", "webp"], key=f"tu_img_{sel}",
                                   label_visibility="collapsed")
-            if up is not None:
-                st.image(up, width=180)
+            img_src = up.getvalue() if up is not None else thumb_bytes(saved_thumb)
+            if up is None and saved_thumb:
+                st.caption("Đang dùng ảnh sản phẩm đã lưu. Tải ảnh khác lên nếu muốn.")
+            if img_src is not None:
+                if up is not None:
+                    st.image(up, width=180)
                 try:
-                    found = dominant_colors(up.getvalue(), 3)
+                    found = dominant_colors(img_src, 3)
                 except Exception as e:
                     found = []
                     st.error(f"Không đọc được ảnh: {e}")
-                if not found and up is not None:
+                if not found:
                     st.caption("Không tìm được màu nào ngoài màu nền. Thử ảnh chụp gần sản phẩm hơn.")
                 for j, d in enumerate(found):
                     a, b, cc = st.columns([3, 1.2, 1.2], vertical_alignment="center")

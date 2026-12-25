@@ -8,7 +8,8 @@ from core.config import (CATEGORIES, CHART_TYPE_LABEL, DEFAULT_CLOTHES_SIZES, DE
                          styles_for)
 from core.color_ui import color_select
 from core.fit import df_to_chart, df_to_hw, mm_cells, personal_bounds, rows_to_wide
-from core.style import card, fmt, page_header, step
+from core.images import clean_url, img_tag, looks_like_page, make_thumb
+from core.style import card, fmt, page_header, render, step
 from core.ui import result_view
 
 page_header("Kiểm tra đồ", "Nhập hoặc scan bảng size, BodyFit cho biết size nào vừa với bạn nhất.")
@@ -57,6 +58,23 @@ with card("step1"):
     brand = c1.text_input("Hãng", key=K("brand"), placeholder="vd: Uniqlo, Nike…")
     name = c2.text_input("Tên sản phẩm", key=K("name"), placeholder="vd: Áo thun cotton")
     url = st.text_input("Link sản phẩm (tuỳ chọn)", key=K("url"), placeholder="https://…")
+
+    with st.expander("Ảnh sản phẩm", icon=":material/image:"):
+        img_url_in = st.text_input("Link ảnh", key=K("imgurl"), placeholder="https://…/anh.jpg",
+                                   help="Chuột phải vào ảnh sản phẩm → 'Sao chép địa chỉ hình ảnh'. "
+                                        "Không tốn dung lượng, nhưng ảnh có thể mất nếu shop xoá.")
+        img_file = st.file_uploader("Hoặc tải ảnh lên / chụp ảnh", type=["png", "jpg", "jpeg", "webp"],
+                                    key=K("imgup"), help="Ảnh được nén còn khoảng 20–60 KB trước khi lưu.")
+        img_url = clean_url(img_url_in)
+        if img_url_in.strip() and not img_url:
+            st.error("Link ảnh phải bắt đầu bằng http:// hoặc https://")
+        elif img_url and looks_like_page(img_url) and not img_file:
+            st.caption("Link này có vẻ là trang sản phẩm chứ không phải link ảnh. Nếu ảnh không hiện, "
+                       "hãy chuột phải vào ảnh → 'Sao chép địa chỉ hình ảnh'.")
+        if img_file is not None:
+            st.image(img_file, width=200)
+        elif img_url:
+            render(f'<div class="bf-detail-img">{img_tag(img_url, "", name or "")}</div>')
 
     style = None
     options = styles_for(cat)
@@ -219,15 +237,25 @@ with card("step3"):
                 as_ref = rb.selectbox("Size mặc vừa", list(chart), key=K("refsize"), label_visibility="collapsed")
 
         sig = repr((cat, brand.strip(), name.strip(), url.strip(), stretch, chart_type, style,
-                    sorted(chart.items()), sorted(hw.items()), color1, color2, as_ref))
+                    sorted(chart.items()), sorted(hw.items()), color1, color2, as_ref, img_url,
+                    (img_file.name, img_file.size) if img_file is not None else None))
         if ss.get(K("saved_sig")) == sig:
             st.success("Món này đã được lưu vào tủ đồ. Sửa thông tin hoặc bảng size nếu muốn lưu thêm món khác.")
         elif st.button("Lưu vào tủ đồ", type="primary", key=K("save"), icon=":material/bookmark_add:"):
             if not (brand.strip() or name.strip()):
                 st.error("Nhập hãng hoặc tên sản phẩm để dễ tìm lại.")
             else:
-                state.save_item(cat, brand.strip(), name.strip(), url.strip(), stretch, chart_type,
-                                chart, hw=hw, style=style, color1=color1, color2=color2, ref_size=as_ref)
+                thumb = None
+                if img_file is not None:
+                    try:
+                        thumb = make_thumb(img_file.getvalue())
+                    except Exception as e:
+                        st.warning(f"Không đọc được ảnh, món đồ vẫn được lưu nhưng không có ảnh: {e}")
+                new_id = state.save_item(cat, brand.strip(), name.strip(), url.strip(), stretch, chart_type,
+                                         chart, hw=hw, style=style, color1=color1, color2=color2, ref_size=as_ref,
+                                         image_url=img_url)
+                if thumb:
+                    state.set_item_image(new_id, thumb)
                 ss[K("saved_sig")] = sig
                 st.toast("Đã lưu vào tủ đồ. Sau khi mua và mặc thử, vào Tủ đồ để ghi phản hồi.",
                          icon=":material/check_circle:")

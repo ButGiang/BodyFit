@@ -138,6 +138,16 @@ def brand_offset(brand, category):
 
 
 @st.cache_data
+def images():
+    return db.get_images(conn())
+
+
+@st.cache_data
+def image_stats():
+    return db.image_stats(conn())
+
+
+@st.cache_data
 def refs():
     return db.list_refs(conn())
 
@@ -158,7 +168,7 @@ def setting(key, default=None):
 
 
 _READS = [latest_body, latest_table, weights, sessions, body_long,
-          items, item, chart, hw, feedback, brand_offset, refs, outfits, outfit_layers, setting]
+          items, item, chart, hw, feedback, brand_offset, images, image_stats, refs, outfits, outfit_layers, setting]
 
 
 def _invalidate():
@@ -193,6 +203,8 @@ delete_outfit = _writer(db.delete_outfit)
 set_setting = _writer(db.set_setting)
 set_ref = _writer(db.set_ref)
 update_item = _writer(db.update_item)
+set_image_url = _writer(db.set_image_url)
+set_item_image = _writer(db.set_item_image)
 
 
 def backup_bytes():

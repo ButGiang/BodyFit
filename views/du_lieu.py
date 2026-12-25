@@ -6,6 +6,11 @@ from core.style import card, card_title, page_header, render
 
 page_header("Dữ liệu & cài đặt", "Sao lưu, khôi phục và cấu hình tính năng scan bằng AI.")
 
+def _img_txt():
+    s = state.image_stats()
+    return f"{s['uploaded']} ảnh tải lên ({s['bytes'] / 1024:.0f} KB) · {s['links']} link"
+
+
 left, right = st.columns(2, gap="medium")
 
 with left:
@@ -46,7 +51,8 @@ with right:
         card_title("Thông tin")
         render(f"""<div class="bf-row"><span>Nơi lưu dữ liệu</span><b>{state.storage_label()}</b></div>
                    <div class="bf-row"><span>Số lần đo</span><b>{len(state.sessions())}</b></div>
-                   <div class="bf-row"><span>Món trong tủ đồ</span><b>{len(state.items())}</b></div>""")
+                   <div class="bf-row"><span>Món trong tủ đồ</span><b>{len(state.items())}</b></div>
+                   <div class="bf-row"><span>Ảnh sản phẩm</span><b>{_img_txt()}</b></div>""")
         st.write("")
         if st.button("Thêm dữ liệu mẫu", icon=":material/science:"):
             if state.seed_demo():
