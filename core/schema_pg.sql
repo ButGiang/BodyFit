@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS feedback (
   size       TEXT NOT NULL,
   result     TEXT NOT NULL CHECK (result IN ('chat', 'vua', 'rong')),
   predicted  TEXT,
+  predicted_circ TEXT,         -- dự đoán chỉ xét số đo vòng (dùng để hiệu chỉnh theo hãng)
   note       TEXT,
   created_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')
 );

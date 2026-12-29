@@ -127,6 +127,7 @@ button[kind="primary"]:hover, [data-testid="stBaseButton-primary"]:hover{filter:
 .bf-zone:last-child{border-bottom:none;}
 .bf-zone-head{display:flex;justify-content:space-between;align-items:center;font-weight:600;color:var(--bf-ink);font-size:.92rem;}
 .bf-tag{font-size:.74rem;font-weight:700;padding:.15rem .6rem;border-radius:99px;white-space:nowrap;}
+.bf-tag.sua{background:#F5F3FF;color:#6D28D9;} .bf-marker.sua{background:#7C3AED;} .s-sua{color:#6D28D9;}
 .bf-tag.vua{background:#ECFDF5;color:#047857;} .bf-tag.chat{background:#FEF2F2;color:#B91C1C;} .bf-tag.rong{background:#FFFBEB;color:#B45309;}
 .bf-tag.cat{background:#EEF2FF;color:var(--bf-primary);}
 .bf-taglist{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.35rem;}

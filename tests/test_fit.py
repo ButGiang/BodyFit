@@ -83,7 +83,7 @@ def test_body_shape():
 
 
 def test_conflict_waist_needs_bigger():
-    body = {"chest": 92, "shoulder": 44, "waist": 92}
+    body = {"chest": 92, "shoulder": 44, "waist": 94}          # eo M chỉ dư 2 cm → chật
     shirts = {"M": {"chest": 100, "shoulder": 44, "waist": 96},
               "L": {"chest": 106, "shoulder": 46, "waist": 104}}
     res = evaluate(body, shirts, "ao")
@@ -139,7 +139,7 @@ def test_df_to_hw():
     df = pd.DataFrame({"size": ["M", "L", None], "h_min": [1.63, 170, 1], "h_max": [1.70, None, 2],
                        "w_min": [63, 70, 1], "w_max": [55, 78, 2]})
     assert df_to_hw(df) == {"M": {"height": (163.0, 170.0), "weight": (55.0, 63.0)},
-                            "L": {"height": (170.0, 170.0), "weight": (70.0, 78.0)}}
+                            "L": {"height": (170.0, 300.0), "weight": (70.0, 78.0)}}   # chỉ ghi "từ 170" → để ngỏ
 
 
 def test_rows_to_wide():
@@ -473,7 +473,7 @@ def test_evaluate_with_reference_changes_pick():
 
 
 def test_reference_stretch_and_warning():
-    from core.fit import personal_bounds, ref_warnings
+    from core.fit import bounds, personal_bounds, ref_warnings
     body = {"chest": 92, "shoulder": 47}
     p = personal_bounds(REFS, body, "ao", "regular")
     lo_plain = bounds("ao", "chest", stretch=False, personal=p)[0]
@@ -578,3 +578,283 @@ def test_db_images_and_backup(tmp_path):
     assert image_stats(c) == {"uploaded": 0, "bytes": 0, "links": 0}
     set_item_image(c, b, th); delete_item(c, b)
     assert get_images(c) == {}                                              # xoá món → xoá ảnh
+
+
+# ---------- chấp nhận sửa đồ ----------
+def test_alter_long_pants_become_ok():
+    from core.fit import alterations
+    body = {"waist": 81, "hip": 94, "thigh": 52, "inseam": 68}
+    chart = {"30": {"waist": 80, "hip": 97, "thigh": 57, "inseam": 66},     # ngắn 2 cm → hơi chật
+             "31": {"waist": 82, "hip": 99, "thigh": 58, "inseam": 74}}     # dài 6 cm
+    plain = {r["size"]: r for r in evaluate(body, chart, "quan", style="regular")}
+    assert plain["31"]["detail"]["inseam"]["status"] == "rong"
+    r = evaluate(body, chart, "quan", style="regular", alter=True)
+    d = {x["size"]: x for x in r}
+    assert d["31"]["detail"]["inseam"]["status"] == "sua" and d["31"]["detail"]["inseam"]["fix"] == 6.0
+    assert size_verdict(d["31"]) == "sua" and alterations(d["31"]) == [("lên gấu", 6.0)]
+    assert d["31"]["score"] < plain["31"]["score"]
+
+
+def test_alter_limits():
+    body = {"chest": 92, "shoulder": 47, "sleeve": 55}
+    short = evaluate(body, {"M": {"sleeve": 52}}, "so_mi", alter=True)[0]["detail"]["sleeve"]
+    assert short["status"] == "chat" and short["fix"] is None                 # ngắn → không sửa được
+    wide_sh = evaluate(body, {"L": {"shoulder": 52}}, "ao", alter=True)[0]["detail"]["shoulder"]
+    assert wide_sh["status"] == "rong"                                         # vai rộng không sửa được
+    huge = evaluate(body, {"XL": {"chest": 125}}, "ao", alter=True)[0]["detail"]["chest"]
+    assert huge["status"] == "rong" and huge["fix"] is None                   # quá giới hạn bóp
+    body_chart = evaluate({"inseam": 68}, {"M": {"inseam": 76}}, "quan", chart_type="body", alter=True)
+    assert body_chart[0]["detail"]["inseam"]["status"] == "rong"              # bảng số đo cơ thể: không áp
+    tie = evaluate({"inseam": 68}, {"A": {"inseam": 68}, "B": {"inseam": 73}}, "quan", alter=True)
+    assert tie[0]["size"] == "A"                                               # vẫn ưu tiên size không phải sửa
+
+
+def test_alter_respects_structure():
+    from core.config import alter_rule
+    assert alter_rule("hoodie", "regular", "torso") is None                    # bo gấu: không cắt thân
+    assert alter_rule("ao_len", "regular", "chest") is None                    # dệt kim: không bóp
+    assert alter_rule("jogger", "jogger", "waist") is None                     # cạp chun
+    assert alter_rule("ao", "regular", "shoulder") is None and alter_rule("giay", None, "foot_len") is None
+    assert alter_rule("quan", "flare", "inseam")[1] == 3                       # lên gấu nhiều mất loe
+    assert alter_rule("quan_jean", "tapered", "inseam")[1] == 5
+    assert alter_rule("quan_au", "straight", "inseam")[1] == 8                 # min(kiểu dáng, loại đồ)
+    assert alter_rule("jogger", "jogger", "inseam")[2].startswith("tháo bo gấu")
+    body = {"inseam": 68}
+    flare = evaluate(body, {"M": {"inseam": 76}}, "quan", style="flare", alter=True)[0]["detail"]["inseam"]
+    straight = evaluate(body, {"M": {"inseam": 76}}, "quan", style="straight", alter=True)[0]["detail"]["inseam"]
+    assert flare["status"] == "rong" and flare["fix_max"] == 3
+    assert straight["status"] == "sua" and straight["fix_note"] is None
+    hood = evaluate({"torso": 61}, {"L": {"torso": 75}}, "hoodie", alter=True)[0]["detail"]["torso"]
+    assert hood["status"] == "rong" and hood["fix"] is None
+
+
+def test_alter_limit_counts_only_excess():
+    """Giới hạn sửa so với phần dư ra khỏi khoảng vừa, không phải khoảng cách tới giữa khoảng."""
+    def chest(garment, style):
+        return evaluate({"chest": 92}, {"L": {"chest": garment}}, "ao", style=style, alter=True)[0]["detail"]["chest"]
+    over = chest(92 + 33, "oversize")                                          # khoảng 18–32, dư quá 1 cm, tối đa 4
+    assert over["status"] == "sua" and over["fix"] == 4
+    assert chest(92 + 36, "oversize")["status"] == "sua"                       # vừa đúng giới hạn
+    assert chest(92 + 36.5, "oversize")["status"] == "rong"
+
+
+def test_alter_never_worse_and_always_reachable():
+    """Mọi loại đồ × kiểu dáng × vùng sửa được: dư ít thì sửa được, trong giới hạn, điểm không xấu hơn khi tắt."""
+    from core.config import alter_rule
+    from core.fit import bounds
+    n = 0
+    for cat, v in CATEGORIES.items():
+        for sty in styles_for(cat):
+            for z in v["ease"]:
+                rule = alter_rule(cat, sty, z)
+                if not rule:
+                    continue
+                n += 1
+                lo, hi, _ = bounds(cat, z, style=sty)
+                last = 0
+                for extra in (0.2, 0.5, 1, rule[1], rule[1] + 0.5, rule[1] + 5):
+                    chart = {"M": {z: 100 + hi + extra}}
+                    off = evaluate({z: 100}, chart, cat, style=sty)[0]
+                    on = evaluate({z: 100}, chart, cat, style=sty, alter=True)[0]
+                    d = on["detail"][z]
+                    assert last <= on["score"] <= off["score"], (cat, sty, z, extra)
+                    last = on["score"]
+                    if extra <= rule[1]:
+                        assert d["status"] == "sua" and extra <= d["fix"] <= rule[1], (cat, sty, z, extra)
+                    else:
+                        assert d["status"] == "rong" and d["fix"] is None, (cat, sty, z, extra)
+    assert n > 200
+
+
+def _alter_view(waist):
+    from core.ui import result_view
+    result_view({"waist": 78, "inseam": 76}, {"31": {"waist": waist, "inseam": 81}}, "quan", "garment", False,
+                key="t", style="regular")
+
+
+def test_alter_label_only_when_everything_else_fits():
+    from streamlit.testing.v1 import AppTest
+    for waist, expect in ((79, True), (76, False)):                            # 76: chật eo, sửa gấu không cứu được
+        at = AppTest.from_function(_alter_view, kwargs={"waist": waist}, default_timeout=30).run()
+        at.toggle(key="t_alter").set_value(True).run()
+        assert not at.exception
+        title = next(m.value for m in at.markdown if "bf-result-title" in m.value)
+        assert ("Vừa nếu sửa" in title) is expect
+
+
+# ---------- phản hồi: chỉ học từ số đo vòng ----------
+def test_feedback_ignores_length_only_misfit(tmp_path):
+    from core.fit import circ_verdict
+    body = {"waist": 81, "inseam": 76}
+    short = evaluate(body, {"31": {"waist": 82, "inseam": 72}}, "quan")[0]     # chỉ ống ngắn
+    assert size_verdict(short) == "chat" and circ_verdict(short, "quan") == "vua"
+    tight = evaluate(body, {"31": {"waist": 78, "inseam": 76}}, "quan")[0]
+    assert circ_verdict(tight, "quan") == "chat"
+    only_len = evaluate(body, {"31": {"inseam": 72}}, "quan")[0]
+    assert circ_verdict(only_len, "quan") == "na" and circ_verdict(None, "quan") == "na"
+    foot = evaluate({"foot_len": 25.5}, {"40": {"foot_len": 25.0}}, "giay", chart_type="body")[0]
+    assert circ_verdict(foot, "giay") == size_verdict(foot) == "chat"
+
+    c = connect(tmp_path / "f.db"); init(c)
+    def off(brand, result, pred, circ):
+        i = save_item(c, "quan", brand, "x", "", False, "garment", {"31": {"waist": 82}})
+        add_feedback(c, i, "31", result, predicted=pred, predicted_circ=circ)
+        return brand_offset(c, brand, "quan")
+    assert off("A", "vua", "chat", "vua") == (0.0, 1)        # app chê ống ngắn, mặc vừa → không đổi số đo vòng
+    assert off("B", "chat", "chat", "vua") == (0.0, 1)       # app đoán đúng
+    assert off("C", "vua", "chat", "chat")[0] > 0            # app chê chật eo, mặc vừa → hãng may rộng hơn bảng
+    assert off("D", "rong", "chat", "vua")[0] > 0
+    assert off("E", "vua", "chat", "na") == (0.0, 0)         # không có số đo vòng → không suy ra gì
+    assert off("F", "vua", "chat", None)[0] > 0              # phản hồi cũ: như trước
+
+
+# ---------- body.db phải đủ dữ liệu khi chép riêng ----------
+def test_sqlite_file_is_self_contained(tmp_path):
+    from core.db import seed_demo
+    p = tmp_path / "body.db"
+    c = connect(p); init(c); seed_demo(c)                    # không đóng kết nối, giống tắt cửa sổ đột ngột
+    c2 = connect(tmp_path / "new.db"); init(c2)
+    restore(c2, p.read_bytes())
+    assert len(list_items(c2)) == 7
+
+
+def test_restore_empty_sqlite_file_keeps_data(tmp_path):
+    import sqlite3
+    from core.db import seed_demo
+    p = tmp_path / "empty.db"
+    raw = sqlite3.connect(p); raw.execute("PRAGMA journal_mode = WAL"); raw.close()
+    c = connect(tmp_path / "x.db"); init(c); seed_demo(c)
+    try:
+        restore(c, p.read_bytes())
+        assert False
+    except ValueError as e:
+        assert "body.db-wal" in str(e)
+    assert len(list_items(c)) == 7
+
+
+# ---------- rà soát logic chấm size ----------
+CIRC_GROW = {"chest": 93, "shoulder": 45, "torso": 62, "neck": 38, "sleeve": 59, "waist": 79, "hip": 94,
+             "thigh": 54, "inseam": 76}
+CHARTS = {
+    "ao": {s: {"chest": 96 + 4 * i, "shoulder": 43 + 1.5 * i, "torso": 67 + 2 * i}
+           for i, s in enumerate(["S", "M", "L", "XL"])},
+    "so_mi": {str(38 + i): {"neck": 38 + i, "chest": 100 + 4 * i, "shoulder": 44 + i, "sleeve": 59 + i,
+                            "torso": 72 + i} for i in range(4)},
+    "quan_jean": {str(29 + i): {"waist": 76 + 2.5 * i, "hip": 94 + 2.5 * i, "thigh": 55 + 1.5 * i, "inseam": 78}
+                  for i in range(8)},
+}
+
+
+def _grow(d):
+    from core.config import ZONE_KIND
+    return {z: v + d * (1 if ZONE_KIND[z] == "circ" else 0.15) for z, v in CIRC_GROW.items()}
+
+
+def test_bigger_body_never_gets_smaller_size():
+    for cat, chart in CHARTS.items():
+        order = list(chart)
+        for sty in styles_for(cat):
+            for pref in ("om", "vua", "rong"):
+                for alter in (False, True):
+                    picks = [order.index(evaluate(_grow(d / 2), chart, cat, style=sty, pref=pref, alter=alter)[0]["size"])
+                             for d in range(-20, 41)]
+                    assert picks == sorted(picks), (cat, sty, pref, alter)
+
+
+def test_short_shoes_are_not_green():
+    from core.fit import overall_label
+    def shoe(length):
+        r = evaluate({"foot_len": 26}, {"x": {"foot_len": length}}, "giay", chart_type="body")[0]
+        return overall_label(r["score"])[1]
+    assert shoe(25.8) == shoe(26) == shoe(26.6) == "success"
+    assert all(shoe(x) != "success" for x in (25, 25.4, 25.5, 25.7, 27, 28))
+    assert shoe(25) == shoe(28) == "error"
+
+
+def test_pref_skips_collar_and_waistband():
+    from core.fit import bounds
+    for pref in ("om", "rong"):
+        assert bounds("so_mi", "neck", pref) == bounds("so_mi", "neck", "vua")
+        for cat in ("quan_jean", "quan_au", "jogger"):
+            assert bounds(cat, "waist", pref) == bounds(cat, "waist", "vua")
+    assert bounds("ao", "waist", "om")[0] < bounds("ao", "waist", "vua")[0]            # eo áo vẫn theo ý thích
+    assert bounds("quan_jean", "thigh", "rong")[0] > bounds("quan_jean", "thigh", "vua")[0]
+    tight = evaluate({"waist": 80}, {"x": {"waist": 78}}, "quan_jean", pref="om")[0]
+    exact = evaluate({"waist": 80}, {"x": {"waist": 81}}, "quan_jean", pref="rong")[0]
+    assert size_verdict(tight) == "chat" and size_verdict(exact) == "vua"
+
+
+def test_open_ended_height_weight(tmp_path):
+    import pandas as pd
+    from core.fit import close_ranges, hw_to_rows
+    one = df_to_hw(pd.DataFrame([{"size": "L", "w_max": 70}]))
+    assert one == {"L": {"weight": (0.0, 70.0)}}
+    assert evaluate({}, {}, "ao", hw=one, weight=60)[0]["score"] == 0
+    assert size_verdict(evaluate({}, {}, "ao", hw=one, weight=75)[0]) == "chat"
+    # nhiều size "đến …": đầu dưới lấy từ size kề, nên người nhẹ không bị xếp vào size lớn
+    up_to = df_to_hw(pd.DataFrame([{"size": "M", "w_max": 63}, {"size": "S", "w_max": 55}, {"size": "L", "w_max": 70}]))
+    assert {s: r["weight"] for s, r in close_ranges(up_to).items()} == {"S": (0, 55), "M": (55, 63), "L": (63, 70)}
+    assert [evaluate({}, {}, "ao", hw=up_to, weight=w)[0]["size"] for w in (45, 60, 68)] == ["S", "M", "L"]
+    frm = df_to_hw(pd.DataFrame([{"size": "M", "w_min": 55}, {"size": "L", "w_min": 63}, {"size": "XL", "w_min": 70}]))
+    assert [evaluate({}, {}, "ao", hw=frm, weight=w)[0]["size"] for w in (58, 66, 95)] == ["M", "L", "XL"]
+    assert size_verdict(evaluate({}, {}, "ao", hw=frm, weight=95)[0]) == "vua"
+    # một giá trị ghi ở cả hai ô vẫn là đúng số đó; mét và cm lẫn nhau vẫn hiểu
+    assert df_to_hw(pd.DataFrame([{"size": "M", "h_min": 1.7, "h_max": 175}])) == {"M": {"height": (170.0, 175.0)}}
+    # lưu rồi mở lại để sửa: ô để trống vẫn trống
+    c = connect(tmp_path / "hw.db"); init(c)
+    i = save_item(c, "ao", "A", "B", "", False, "garment", {}, hw=one)
+    assert get_hw(c, i) == one and hw_to_rows(get_hw(c, i)) == [{"size": "L", "w_min": None, "w_max": 70.0}]
+    assert df_to_hw(pd.DataFrame(hw_to_rows(get_hw(c, i)))) == one
+
+
+def test_hw_text():
+    from core.ui import hw_text
+    assert (hw_text(0, 70), hw_text(70, 300), hw_text(63, 70)) == ("đến 70", "từ 70", "63 – 70")
+
+
+def test_no_conflict_note_when_best_size_fits():
+    body = {"chest": 93, "shoulder": 45, "torso": 62}
+    res = evaluate(body, CHARTS["ao"], "ao")
+    assert size_verdict(res[0]) == "vua" and size_conflicts(res, list(CHARTS["ao"]), "ao", res[0]["size"]) is None
+
+
+def test_conflict_advice_agrees_with_best_size():
+    import random, re
+    rnd, seen = random.Random(3), 0
+    for cat, chart in CHARTS.items():
+        for _ in range(400):
+            body = {z: v + rnd.uniform(-8, 12) * (1 if z in ("chest", "waist", "hip") else 0.4)
+                    for z, v in CIRC_GROW.items()}
+            res = evaluate(body, chart, cat)
+            best = res[0]["size"]
+            c = size_conflicts(res, list(chart), cat, best)
+            if size_verdict(res[0]) == "vua":
+                assert c is None
+            if not c:
+                continue
+            seen += 1
+            for d_z, d in res[0]["detail"].items():
+                assert d["status"] != "vua" or c["by_zone"][d_z] == best      # vùng đã vừa không bị nêu size khác
+            for tip in c["advice"]:
+                assert all(s == best for s in re.findall(r"chọn (\w+)", tip) if s in chart), (best, tip)
+    assert seen > 100
+
+
+def test_conflict_length_advice():
+    pants = {"30": {"waist": 82, "inseam": 70}, "31": {"waist": 90, "inseam": 76}}
+    res = evaluate({"waist": 81, "inseam": 76}, pants, "quan")
+    c = size_conflicts(res, list(pants), "quan", res[0]["size"])
+    assert res[0]["size"] == "30" and any("không sửa dài ra được" in a and "31" in a for a in c["advice"])
+
+
+def test_style_keeps_garment_body_length():
+    from core.fit import bounds
+    rng = lambda cat, sty: bounds(cat, "torso", style=sty)[:2]
+    assert rng("ao", "slim") == (0, 6) and rng("so_mi", "slim") == (6, 12) and rng("blazer", "slim") == (8, 14)
+    for cat in ("so_mi", "blazer", "hoodie", "ao_len", "polo", "ao"):
+        lo, hi = rng(cat, "regular")
+        s_lo, s_hi = rng(cat, "slim")
+        assert s_lo == lo and s_hi <= hi + 0.01                                 # slim không dài hơn regular
+        assert rng(cat, "boxy")[1] < hi                                         # boxy vẫn ngắn hơn
+    shirt = evaluate({"torso": 62}, {"39": {"torso": 72}}, "so_mi", style="slim")[0]
+    assert size_verdict(shirt) == "vua"

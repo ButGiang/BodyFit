@@ -64,6 +64,9 @@ class DB:
             c.execute("PRAGMA foreign_keys = ON")
             c.execute("PRAGMA journal_mode = WAL")
             c.execute("PRAGMA synchronous = NORMAL")
+            # Gộp WAL vào file .db sau mỗi lần ghi. Mặc định chờ đủ ~4 MB nên với CSDL nhỏ, dữ liệu
+            # nằm mãi trong body.db-wal và chép riêng body.db sẽ thiếu dữ liệu.
+            c.execute("PRAGMA wal_autocheckpoint = 1")
             self._raw = c
         self._last = time.monotonic()
 
@@ -199,8 +202,9 @@ def init(c):
         for col in ("style", "color1", "color2", "ref_size", "image_url"):
             if col not in items_cols:
                 t.execute(f"ALTER TABLE items ADD COLUMN {col} TEXT")
-        if "predicted" not in fb_cols:
-            t.execute("ALTER TABLE feedback ADD COLUMN predicted TEXT")
+        for col in ("predicted", "predicted_circ"):
+            if col not in fb_cols:
+                t.execute(f"ALTER TABLE feedback ADD COLUMN {col} TEXT")
         t.executemany(
             """INSERT INTO zones(key, label, grp, kind, guide, sort) VALUES (?,?,?,?,?,?)
                ON CONFLICT(key) DO UPDATE SET label=excluded.label, grp=excluded.grp,
@@ -382,11 +386,15 @@ def delete_item(c, iid):
         t.execute("DELETE FROM items WHERE id = ?", (iid,))
 
 
-def add_feedback(c, item_id, size, result, note="", predicted=None):
+def add_feedback(c, item_id, size, result, note="", predicted=None, predicted_circ=None):
+    """predicted: dự đoán chung của size; predicted_circ: dự đoán chỉ xét số đo vòng (fit.circ_verdict),
+    'na' = bảng size không có số đo vòng để so."""
     predicted = predicted if predicted in FEEDBACK_SCORE else None
+    predicted_circ = predicted_circ if predicted_circ in (*FEEDBACK_SCORE, "na") else None
     with c.tx() as t:
-        t.execute("INSERT INTO feedback(item_id, size, result, note, predicted) VALUES (?,?,?,?,?)",
-                  (item_id, size, result, note or None, predicted))
+        t.execute("INSERT INTO feedback(item_id, size, result, note, predicted, predicted_circ) "
+                  "VALUES (?,?,?,?,?,?)",
+                  (item_id, size, result, note or None, predicted, predicted_circ))
 
 
 def list_feedback(c, item_id):
@@ -400,15 +408,23 @@ def brand_offset(c, brand, category):
     app đoán 'vừa' mà mặc thấy 'chật' → đồ hãng này thực tế nhỏ hơn bảng size → trừ bớt số đo.
     App đã đoán 'chật' và đúng là chật → không hiệu chỉnh. Phản hồi cũ chưa có dự đoán coi như
     app đoán 'vừa'. Co về 0 khi ít phản hồi, giới hạn ±4 cm.
+    Hiệu chỉnh chỉ cộng vào số đo vòng nên so với dự đoán của riêng số đo vòng (predicted_circ): app báo
+    'chật' vì ống ngắn mà mặc thấy 'vừa' → không hiệu chỉnh. Phản hồi cũ chưa có → dùng dự đoán chung.
     """
     if not brand:
         return 0.0, 0
-    rows = c.rows("""SELECT f.result, f.predicted FROM feedback f JOIN items i ON i.id = f.item_id
+    rows = c.rows("""SELECT f.result, f.predicted, f.predicted_circ FROM feedback f JOIN items i ON i.id = f.item_id
                      WHERE lower(i.brand) = lower(?) AND i.category = ?""", (brand.strip(), category))
-    n = len(rows)
+    diffs = []
+    for res, pred, circ in rows:
+        if res == (pred or "vua"):
+            diffs.append(0.0)                  # app đoán đúng
+        elif circ != "na":                     # 'na': không có số đo vòng → không suy ra được gì
+            diffs.append(FEEDBACK_SCORE[res] - FEEDBACK_SCORE[circ or pred or "vua"])
+    n = len(diffs)
     if n == 0:
         return 0.0, 0
-    mean = sum(FEEDBACK_SCORE[res] - FEEDBACK_SCORE.get(pred or "vua", 0.0) for res, pred in rows) / n
+    mean = sum(diffs) / n
     off = mean * n / (n + 1)
     return round(max(-4.0, min(4.0, off)), 1), n
 
@@ -457,6 +473,9 @@ def restore(c, data: bytes):
     """Ghi đè toàn bộ dữ liệu bằng file sao lưu .json (bản mới) hoặc .db (SQLite cũ)."""
     if data[:16] == b"SQLite format 3\x00":
         tables = _read_sqlite_file(data)
+        if not tables:
+            raise ValueError("File .db này không có dữ liệu của BodyFit. Nếu là data/body.db, dữ liệu có thể còn "
+                             "nằm trong file body.db-wal: mở app trên máy rồi dùng nút 'Tải file sao lưu' (.json).")
     else:
         try:
             obj = json.loads(data.decode("utf-8"))

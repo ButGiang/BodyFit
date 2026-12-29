@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS feedback (
   size       TEXT NOT NULL,
   result     TEXT NOT NULL CHECK (result IN ('chat', 'vua', 'rong')),
   predicted  TEXT,             -- app dự đoán size này chật/vừa/rộng lúc ghi phản hồi
+  predicted_circ TEXT,         -- như trên nhưng chỉ xét số đo vòng (dùng để hiệu chỉnh theo hãng)
   note       TEXT,
   created_at TEXT NOT NULL DEFAULT (date('now', 'localtime'))
 );

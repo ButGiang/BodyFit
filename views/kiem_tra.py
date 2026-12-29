@@ -183,7 +183,7 @@ with card("step2"):
 
     with tab_hw:
         st.caption("Dạng bảng phổ biến trên Shopee: 'M: 1m63–1m70, 55–63 kg'. Chiều cao nhập cm "
-                   "(hoặc mét, vd 1.65). Có thể dùng một mình hoặc cùng bảng số đo.")
+                   "(hoặc mét, vd 1.65). Bảng chỉ ghi 'đến 70 kg' thì điền ô Đến, để trống ô Từ. Có thể dùng một mình hoặc cùng bảng số đo.")
         num = lambda t, s: st.column_config.NumberColumn(t, min_value=0.0, step=s, format="%.1f")
         hw_edit = st.data_editor(
             ss[K("hwdf")], key=f"{K('hwed')}_{ss[K('ver')]}", num_rows="dynamic", hide_index=True,

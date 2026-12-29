@@ -7,11 +7,11 @@ from core.config import (CATEGORIES, CHART_TYPE_LABEL, RESULT_LABEL, SHOE_CATS, 
                          default_style, styles_for)
 from core.color_ui import color_chip, color_select, set_color, swatch
 from core.colors import dominant_colors, info
-from core.fit import (df_to_chart, df_to_hw, evaluate, hw_to_rows, mm_cells, personal_bounds, size_order,
+from core.fit import (circ_verdict, df_to_chart, df_to_hw, evaluate, hw_to_rows, mm_cells, personal_bounds, size_order,
                       size_verdict)
 from core.images import clean_url, data_uri, img_tag, item_src, looks_like_page, make_thumb, thumb_bytes
 from core.style import card, card_title, empty_state, esc, fmt, icon, page_header, render
-from core.ui import result_view
+from core.ui import hw_text, result_view
 
 page_header("Tủ đồ", "Những món đã kiểm tra. Ghi phản hồi sau khi mặc để lần sau gợi ý chuẩn hơn.")
 
@@ -116,7 +116,7 @@ with card("detail"):
                                 column_order=["size", *zones_all], key=f"edtab_{sel}_{ev}")
             ed_hw = None
             if it["category"] not in SHOE_CATS or hw:
-                st.caption("Theo chiều cao & cân nặng (để trống nếu không có):")
+                st.caption("Theo chiều cao & cân nặng (để trống nếu không có; 'đến 70 kg' thì chỉ điền ô Đến):")
                 hw_cols = ["size", "h_min", "h_max", "w_min", "w_max"]
                 num = lambda t, s_: st.column_config.NumberColumn(t, min_value=0.0, step=s_, format="%.1f")
                 ed_hw = st.data_editor(pd.DataFrame(hw_to_rows(hw), columns=hw_cols), num_rows="dynamic",
@@ -167,14 +167,16 @@ with card("detail"):
                               format_func=RESULT_LABEL.get)
             note = st.text_input("Ghi chú")
             if st.form_submit_button("Lưu phản hồi", type="primary"):
-                predicted = None
+                predicted = predicted_circ = None
                 if full is not None:   # dự đoán trên bảng size gốc, chưa hiệu chỉnh theo hãng
                     res = evaluate(full, chart, it["category"], "vua", bool(it["stretch"]), it["chart_type"],
                                    0.0, hw=hw, weight=weight, estimated=frozenset(est),
                                    shape=body_shape(body), style=style, personal=personal)
-                    v = size_verdict(next((r for r in res if r["size"] == size), None))
-                    predicted = None if v == "na" else v
-                state.add_feedback(sel, size, result, note, predicted=predicted)
+                    mine = next((r for r in res if r["size"] == size), None)
+                    v = size_verdict(mine)
+                    if v != "na":
+                        predicted, predicted_circ = v, circ_verdict(mine, it["category"])
+                state.add_feedback(sel, size, result, note, predicted=predicted, predicted_circ=predicted_circ)
                 st.rerun()
 
         fb = state.feedback(sel)
@@ -227,7 +229,7 @@ with card("detail"):
                                        for s, v in chart.items()]), hide_index=True)
         if hw:
             render('<div class="bf-group">Theo chiều cao & cân nặng</div>')
-            rng = lambda r, m: f"{fmt(r[m][0])} – {fmt(r[m][1])}" if m in r else "—"
+            rng = lambda r, m: hw_text(*r[m]) if m in r else "—"
             st.dataframe(pd.DataFrame([{"Size": s, "Chiều cao (cm)": rng(r, "height"),
                                         "Cân nặng (kg)": rng(r, "weight")} for s, r in hw.items()]),
                          hide_index=True)

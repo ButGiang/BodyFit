@@ -63,8 +63,10 @@ streamlit run app.py
 3. **GitHub:** push repo (có thể để riêng tư). `data/`, `*.db`, `secrets.toml` đã bị chặn trong `.gitignore`.
 4. **Render:** New + → **Blueprint** → chọn repo (dùng `render.yaml`), rồi nhập biến môi trường:
    `DATABASE_URL`, `APP_USER`, `APP_PASSWORD_HASH`, `GEMINI_KEY` (tuỳ chọn).
-5. Mở link `https://bodyfit-xxxx.onrender.com`, đăng nhập, vào **Dữ liệu & cài đặt → Khôi phục**,
-   tải lên file `data\body.db` trên máy để chuyển dữ liệu hiện có lên.
+5. Chuyển dữ liệu hiện có lên: trên máy, mở app → **Dữ liệu & cài đặt → Tải file sao lưu** (file `.json`).
+   Sau đó mở link `https://bodyfit-xxxx.onrender.com`, đăng nhập, vào **Dữ liệu & cài đặt → Khôi phục**
+   và tải file `.json` đó lên. Không nên chép riêng `data\body.db` khi app đang chạy: dữ liệu mới có thể
+   còn nằm trong `body.db-wal`.
 
 Lưu ý gói miễn phí: Render ngủ sau ~15 phút không dùng (lần mở sau chờ khoảng 1 phút);
 Neon cũng tạm dừng khi rảnh, app tự kết nối lại. Tải lại trang (F5) sẽ phải đăng nhập lại.

@@ -65,6 +65,8 @@ Fields:
 - hw_rows: if the chart has HEIGHT and/or WEIGHT columns (Chiều cao, Cân nặng, '1m60-1m65', '50-55kg'),
   one object per size: {{"size", "h_min", "h_max", "w_min", "w_max"}}. Height in cm (convert 1m65 or 1.65 m
   to 165), weight in kg (convert lbs to kg). A single value means min = max. Use 0 when unknown.
+  Open ranges keep the missing side as 0: 'dưới 70kg' / 'under 70kg' -> w_min 0, w_max 70;
+  'trên 70kg' / 'over 70kg' -> w_min 70, w_max 0.
   Return an empty list if the chart has no height/weight columns.
 
 Rules:

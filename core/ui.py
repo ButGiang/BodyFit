@@ -2,14 +2,14 @@
 import pandas as pd
 import streamlit as st
 
-from .config import (CATEGORIES, HW_LABEL, HW_UNIT, PANTS_CATS, PREF_LABEL, RESULT_LABEL,
-                     SHOE_CATS, SHOE_OFFSET_SCALE, STATUS_ICON, STYLES, TOP_CATS, ZONE_LABEL)
-from .fit import (evaluate, label_of, overall_label, ref_warnings, size_conflicts, size_order,
+from .config import (CATEGORIES, HW_LABEL, HW_MAX, HW_MIN, HW_UNIT, PANTS_CATS, PREF_LABEL, RESULT_LABEL,
+                     SHOE_CATS, SHOE_OFFSET_SCALE, STATUS_ICON, STYLES, TOP_CATS, ZONE_LABEL, ALTER, alter_rule)
+from .fit import (alterations, evaluate, label_of, overall_label, ref_warnings, size_conflicts, size_order,
                   size_verdict)
 from .style import esc, fmt, render
 
 HW_STATUS = {"vua": "Trong khoảng", "chat": "Vượt khoảng", "rong": "Dưới khoảng"}
-VERDICT_TXT = {"na": "Thiếu dữ liệu", "vua": "Vừa", "chat": "Chật", "rong": "Rộng"}
+VERDICT_TXT = {"na": "Thiếu dữ liệu", "vua": "Vừa", "chat": "Chật", "rong": "Rộng", "sua": "Vừa nếu sửa"}
 
 
 def size_status(r):
@@ -34,13 +34,27 @@ def zone_bar(zone, d):
     est += ' <span class="bf-tag ref">mẫu chuẩn</span>' if d.get("ref") else ""
     rng_label = "Theo mẫu chuẩn" if d.get("ref") else "Độ dư hợp lý"
     body_txt = f"≈ {fmt(d['body'])}" if d.get("est") else fmt(d["body"])
+    fix_txt = ""
+    if d.get("fix"):
+        note = f" ({esc(d['fix_note'])})" if d.get("fix_note") else ""
+        fix_txt = (f'<span class="s-sua"><b>✂️ {esc(ALTER[zone].capitalize())} khoảng {fmt(d["fix"])} cm</b>'
+                   f'{note}</span>')
+    elif s == "rong" and d.get("fix_max") is not None:
+        fix_txt = f'<span>Dư quá mức sửa được (tối đa {fmt(d["fix_max"])} cm)</span>'
+
     return f"""<div class="bf-zone">
       <div class="bf-zone-head"><span>{esc(ZONE_LABEL[zone])}{est}</span>
         <span class="bf-tag {s}">{RESULT_LABEL[s]} · {e:+.1f} cm</span></div>
       {_track(lo, hi, e, s)}
       <div class="bf-zone-foot"><span>Cơ thể: <b>{body_txt} cm</b></span>
         <span>Món đồ: <b>{fmt(d['garment'])} cm</b></span>
-        <span>{rng_label}: {lo:+.1f} → {hi:+.1f} cm</span></div></div>"""
+        <span>{rng_label}: {lo:+.1f} → {hi:+.1f} cm</span>{fix_txt}</div></div>"""
+
+
+def hw_text(lo, hi):
+    if lo <= HW_MIN:
+        return f"đến {fmt(hi)}"
+    return f"từ {fmt(lo)}" if hi >= HW_MAX else f"{fmt(lo)} – {fmt(hi)}"
 
 
 def hw_bar(metric, d):
@@ -51,7 +65,7 @@ def hw_bar(metric, d):
         <span class="bf-tag {s}">{HW_STATUS[s]}</span></div>
       {_track(lo, hi, v, s)}
       <div class="bf-zone-foot"><span>Bạn: <b>{fmt(v)} {u}</b></span>
-        <span>Size phù hợp: {fmt(lo)} – {fmt(hi)} {u}</span></div></div>"""
+        <span>Size phù hợp: {hw_text(lo, hi)} {u}</span></div></div>"""
 
 
 def shape_box(shape):
@@ -64,10 +78,21 @@ def result_view(body, chart, category, chart_type, stretch, offset=0.0, n_feedba
                 hw=None, weight=None, estimated=(), shape=None, style=None, personal=None):
     """Là fragment: đổi 'kiểu mặc' chỉ chạy lại phần này, không chạy lại cả trang."""
     hw = hw or {}
-    pref = st.segmented_control("Bạn thích mặc", list(PREF_LABEL), default="vua",
-                                format_func=PREF_LABEL.get, key=f"{key}_pref") or "vua"
+    pa, pb = st.columns([1, 1], vertical_alignment="bottom")
+    with pa:
+        pref = st.segmented_control("Bạn thích mặc", list(PREF_LABEL), default="vua",
+                                    format_func=PREF_LABEL.get, key=f"{key}_pref",
+                                    help="Áp dụng cho thân áo, tay áo, mông và đùi. Cổ áo và cạp quần luôn "
+                                         "tính theo mức vừa.") or "vua"
+    can_alter = chart_type == "garment" and any(alter_rule(category, style, z) for z in CATEGORIES[category]["ease"])
+    alter = pb.toggle("Chấp nhận sửa đồ", key=f"{key}_alter", disabled=not can_alter,
+                      help="Món đồ dài hơn hoặc rộng hơn một chút vẫn tính là vừa nếu sửa được mà không "
+                           "phá dáng (lên gấu, bóp eo…). Giới hạn tuỳ loại đồ và kiểu dáng; chật hoặc ngắn "
+                           "thì không sửa được."
+                      ) if can_alter else False
     res = evaluate(body, chart, category, pref, stretch, chart_type, offset,
-                   hw=hw, weight=weight, estimated=estimated, shape=shape, style=style, personal=personal)
+                   hw=hw, weight=weight, estimated=estimated, shape=shape, style=style, personal=personal,
+                   alter=alter)
     ok = [r for r in res if r["n"] > 0]
     if not ok:
         st.warning("Không có vùng đo nào để so sánh. Kiểm tra lại số đo cơ thể, cân nặng "
@@ -79,6 +104,10 @@ def result_view(body, chart, category, chart_type, stretch, offset=0.0, n_feedba
     label, kind = overall_label(best["score"])
     tone = {"success": "", "warning": "warn", "error": "bad"}[kind]
     sub = f"Điểm lệch {fmt(best['score'], 2)} · so sánh {best['n']} tiêu chí"
+    fixes = alterations(best)
+    if size_verdict(best) == "sua":       # còn vùng chật / quá rộng thì sửa cũng không vừa → giữ nhãn theo điểm
+        label = "Vừa nếu sửa"
+        sub = "Cần " + ", ".join(f"{a} khoảng {fmt(cm)} cm" for a, cm in fixes) + " · " + sub
     grp = STYLES.get(CATEGORIES[category]["group"], {})
     if style in grp:
         sub += f" · kiểu {grp[style]['label']}"
@@ -144,7 +173,7 @@ def result_view(body, chart, category, chart_type, stretch, offset=0.0, n_feedba
                 row[ZONE_LABEL[z]] = f"{STATUS_ICON[d['status']]} {d['ease']:+.1f}" if d else "—"
             for m in metrics:
                 d = r["hw"].get(m)
-                row[HW_LABEL[m]] = (f"{STATUS_ICON[d['status']]} {fmt(d['lo'])}–{fmt(d['hi'])}"
+                row[HW_LABEL[m]] = (f"{STATUS_ICON[d['status']]} {hw_text(d['lo'], d['hi'])}"
                                     if d else "—")
             rows.append(row)
         st.dataframe(pd.DataFrame(rows), hide_index=True)

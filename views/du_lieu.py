@@ -21,8 +21,9 @@ with left:
                            mime="application/json", icon=":material/download:")
     st.write("")
     with card("restore"):
-        card_title("Khôi phục", "Ghi đè toàn bộ dữ liệu hiện tại bằng file sao lưu .json, hoặc file "
-                                "data/body.db của bản chạy trên máy (để chuyển dữ liệu lên máy chủ).")
+        card_title("Khôi phục", "Ghi đè toàn bộ dữ liệu hiện tại bằng file sao lưu .json. Để chuyển dữ liệu "
+                                "từ máy lên máy chủ: tải file sao lưu ở bản trên máy rồi khôi phục tại đây. "
+                                "Cũng nhận file .db của bản cũ.")
         up = st.file_uploader("File sao lưu", type=["json", "db"], label_visibility="collapsed")
         if up is not None:
             st.warning("Khôi phục sẽ ghi đè toàn bộ dữ liệu hiện tại.")

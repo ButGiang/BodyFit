@@ -124,6 +124,7 @@ SHOE_CATS = {k for k, v in CATEGORIES.items() if v["group"] == "shoe"}
 
 # ---------- Kiểu dáng ----------
 # ease: khoảng độ dư thay cho dáng regular của loại đồ (cm). Vùng không ghi → dùng của loại đồ.
+# Dài thân (torso) ghi theo áo thun; sơ mi, blazer… vốn dài hơn nên được cộng thêm phần chênh (fit.style_ease).
 STYLES = {
     "top": {
         "muscle": {"label": "Muscle fit (ôm cơ)", "desc": "Ôm sát ngực, vai và bắp tay để tôn cơ. Hợp dáng thể thao.",
@@ -191,13 +192,23 @@ DEFAULT_CLOTHES_SIZES = ["S", "M", "L", "XL"]
 BODY_TOL = {"circ": (-2.0, 3.0), "len": (-2.0, 2.5), "foot": (-0.2, 0.6)}
 
 PREF_LABEL = {"om": "Ôm", "vua": "Vừa", "rong": "Rộng rãi"}
-PREF_SHIFT = {"om": -3, "vua": 0, "rong": 4}   # chỉ áp dụng cho số đo vòng
+PREF_SHIFT = {"om": -3, "vua": 0, "rong": 4}   # chỉ áp dụng cho số đo vòng, trừ các vùng ở pref_applies
+
+
+def pref_applies(category, zone):
+    """Ôm / rộng rãi là chuyện của thân áo, ống quần. Cổ áo và cạp quần phải khít đúng số đo:
+    nhỏ hơn thì không cài được, rộng hơn thì tuột."""
+    return ZONE_KIND[zone] == "circ" and zone != "neck" and not (zone == "waist" and category in PANTS_CATS)
+
+
 STRETCH_RELAX = 4                               # vải co giãn: cho phép chật hơn 4 cm (số đo vòng)
 STRETCH_SKIP = {"neck"}                         # cổ áo không co giãn theo thân vải
 
 # Hiệu chỉnh theo hãng (từ phản hồi) chỉ cộng vào số đo vòng; với giày dép thu nhỏ còn 1/4
 # và chỉ áp cho chiều dài chân (±4 cm ở số đo vòng ≈ ±1 cm ở chiều dài giày).
 SHOE_OFFSET_SCALE = 0.25
+# Một size giày chỉ cách nhau ~0,67 cm, một size áo ~4 cm → 1 cm lệch ở giày nặng gấp 6 lần ở quần áo.
+SHOE_PENALTY = 6
 
 # Khoảng hợp lý của số đo người lớn (cm, kg) — dùng để bắt lỗi gõ nhầm khi nhập số đo
 PLAUSIBLE = {
@@ -208,13 +219,85 @@ PLAUSIBLE = {
 }
 FINE_STEP = {"foot_len", "foot_width"}          # nhập bước 0,1 cm
 
-RESULT_LABEL = {"chat": "Chật", "vua": "Vừa", "rong": "Rộng"}
-STATUS_ICON = {"chat": "🔴", "vua": "✅", "rong": "🟡"}
+RESULT_LABEL = {"chat": "Chật", "vua": "Vừa", "rong": "Rộng", "sua": "Cần sửa"}
+STATUS_ICON = {"chat": "🔴", "vua": "✅", "rong": "🟡", "sua": "✂️"}
+
+# ---------- Chấp nhận sửa đồ ----------
+# Sửa đồ chỉ làm NGẮN lại hoặc BÓP NHỎ lại, và phải giữ được dáng / chi tiết thiết kế của món đồ.
+# Giới hạn = (việc cần làm, số cm tối đa, lưu ý). None = không nên sửa vùng đó.
+# Thứ tự ưu tiên: theo kiểu dáng → theo loại đồ → mặc định. Vai, cổ, chiều dài giày không sửa được.
+ALTER_ACTION = {
+    "inseam": "lên gấu", "outseam": "lên gấu", "sleeve": "cắt ngắn tay áo", "torso": "cắt ngắn thân áo",
+    "waist": "bóp eo", "hip": "bóp mông", "thigh": "bóp ống đùi", "chest": "bóp thân áo", "bicep": "bóp tay áo",
+}
+ALTER = ALTER_ACTION          # tên cũ, giữ cho tương thích
+ALTER_DEFAULT = {             # quần thường, áo thun
+    "inseam": 10, "outseam": 10, "sleeve": 4, "torso": 5,
+    "waist": 4, "hip": 3, "thigh": 4, "chest": 6, "bicep": 3,
+}
+ALTER_BY_CATEGORY = {
+    "so_mi": {"torso": (4, "giữ gấu lượn"), "sleeve": (4, "sửa từ măng sét, dời thép tay"),
+              "chest": (6, "bóp sườn hoặc chiết ly sau")},
+    "polo": {"torso": (3, "giữ xẻ tà hai bên"), "chest": (4, None), "bicep": (2, "giữ bo tay")},
+    "ao_ba_lo": {"torso": (5, None), "chest": (4, None)},
+    "ao_len": {"torso": None, "sleeve": None, "chest": None, "waist": None, "bicep": None},   # vải dệt kim, bo gân
+    "hoodie": {"torso": None, "sleeve": (3, "tháo bo tay, cắt rồi may lại"), "chest": None, "waist": None,
+               "bicep": None},
+    "ao_khoac": {"torso": None, "sleeve": (3, "sửa từ bo / gấu tay"), "chest": None, "waist": None, "bicep": None},
+    "blazer": {"torso": None, "sleeve": (3, "sửa từ cửa tay, giữ khuy"), "chest": (4, "bóp sườn / sống lưng"),
+               "waist": (4, "bóp sống lưng"), "bicep": (2, None)},
+    "quan_jean": {"waist": (3, "bóp ở chỗ đáp sau, giữ đỉa"), "hip": (2, None),
+                  "inseam": (10, "giữ đường chỉ gấu gốc nếu được"), "outseam": (10, None)},
+    "quan_au": {"waist": (4, "bóp đường may sau"), "hip": (3, None), "inseam": (8, None), "outseam": (8, None)},
+    "jogger": {"waist": None, "hip": None, "inseam": (6, "tháo bo gấu, cắt rồi may lại bo"),
+               "outseam": (6, "tháo bo gấu, cắt rồi may lại bo")},
+    "quan_short": {"inseam": (4, None), "outseam": (4, None)},
+}
+ALTER_BY_STYLE = {
+    # áo
+    "muscle": {"chest": (2, "giữ dáng ôm cơ"), "torso": (3, None)},
+    "slim": {"chest": (4, None)},
+    "oversize": {"chest": (4, "bóp nhiều sẽ mất dáng rộng"), "torso": (4, None), "sleeve": None},
+    "boxy": {"torso": (2, "áo boxy vốn ngắn"), "chest": (3, "bóp nhiều sẽ mất dáng vuông")},
+    "relaxed": {"chest": (4, None)},
+    # quần
+    "skinny": {"inseam": (6, None), "outseam": (6, None), "thigh": (2, None)},
+    "slim": {"inseam": (8, None), "outseam": (8, None), "thigh": (3, None)},
+    "tapered": {"inseam": (5, "lên gấu nhiều thì ống nở ra, mất dáng côn"),
+                "outseam": (5, "lên gấu nhiều thì ống nở ra, mất dáng côn")},
+    "bootcut": {"inseam": (4, "giữ độ loe nhẹ"), "outseam": (4, "giữ độ loe nhẹ")},
+    "flare": {"inseam": (3, "lên gấu nhiều sẽ mất phần loe"), "outseam": (3, "lên gấu nhiều sẽ mất phần loe")},
+    "wide": {"thigh": (3, "bóp nhiều sẽ mất dáng suông")},
+    "baggy": {"thigh": (3, "bóp nhiều sẽ mất dáng baggy"), "hip": (2, None)},
+    "jogger": {"waist": None, "hip": None},
+}
+ALTER_COST = 0.2      # điểm lệch cho mỗi cm buộc phải sửa: vẫn ưu tiên size không cần sửa
+
+
+def alter_rule(category, style, zone):
+    """(việc, cm tối đa, lưu ý) nếu vùng này sửa được mà không phá cấu trúc món đồ, ngược lại None."""
+    if zone not in ALTER_ACTION or CATEGORIES.get(category, {}).get("group") == "shoe":
+        return None
+    rule = (ALTER_DEFAULT[zone], None)
+    for table, key in ((ALTER_BY_CATEGORY, category), (ALTER_BY_STYLE, style)):
+        over = table.get(key or "", {})
+        if zone in over:
+            rule = over[zone]
+            if rule is None:
+                return None
+    # giới hạn theo kiểu dáng không được rộng hơn giới hạn theo loại đồ
+    cat_rule = ALTER_BY_CATEGORY.get(category, {}).get(zone, (ALTER_DEFAULT[zone], None))
+    if cat_rule is None:
+        return None
+    cm = min(rule[0], cat_rule[0])
+    note = rule[1] or cat_rule[1]
+    return ALTER_ACTION[zone], cm, note
 CHART_TYPE_LABEL = {"garment": "Số đo thực của sản phẩm", "body": "Số đo cơ thể phù hợp"}
 
 # ---------- Bảng size theo chiều cao / cân nặng ----------
 HW_LABEL = {"height": "Chiều cao", "weight": "Cân nặng"}
 HW_UNIT = {"height": "cm", "weight": "kg"}
+HW_MIN, HW_MAX = 0.0, 300.0      # đầu để ngỏ của khoảng: "đến 70 kg" = (HW_MIN, 70), "từ 70 kg" = (70, HW_MAX)
 # (điểm phạt cho mỗi đơn vị nằm ngoài khoảng, trọng số). Người lớn hơn khoảng = size chật → phạt x2
 HW_RULE = {"height": (0.5, 2), "weight": (1.0, 2)}
 
