@@ -98,21 +98,21 @@ CATEGORIES = {
         "bicep": (4, 10, 1), "torso": (8, 16, 1)}},
     # ----- Quần -----
     "quan_jean": {"label": "Quần jean", "group": "bottom", "length": "full", "ease": {
-        "waist": (0, 2.5, 3), "hip": (2, 8, 2), "thigh": (2, 8, 1),
+        "waist": (0, 2.5, 3), "hip": (2, 7, 2), "thigh": (3, 8, 1),
         "inseam": (-2, 2, 1), "outseam": (-3, 2, 1)}},
     "quan": {"label": "Quần kaki / chino", "group": "bottom", "length": "full", "ease": {
-        "waist": (0, 3, 3), "hip": (3, 10, 2), "thigh": (3, 10, 1),
+        "waist": (0, 3, 3), "hip": (2, 7, 2), "thigh": (3, 8, 1),
         "inseam": (-2, 2, 1), "outseam": (-3, 2, 1)}},
     "quan_au": {"label": "Quần âu", "group": "bottom", "length": "full", "ease": {
-        "waist": (0, 3, 3), "hip": (4, 10, 2), "thigh": (4, 10, 1),
+        "waist": (0, 3, 3), "hip": (3, 7, 2), "thigh": (3, 8, 1),
         "inseam": (-1, 1.5, 1), "outseam": (-2, 1.5, 1)}},
     "jogger": {"label": "Quần jogger / thể thao", "group": "bottom", "length": "full",
                "default_style": "jogger", "styles": ["jogger", "slim", "tapered", "regular", "wide"],
-               "ease": {"waist": (-4, 3, 3), "hip": (4, 14, 2), "thigh": (4, 14, 1), "inseam": (-2, 4, 1),
+               "ease": {"waist": (-4, 3, 3), "hip": (3, 10, 2), "thigh": (4, 11, 1), "inseam": (-2, 4, 1),
                         "outseam": (-2, 5, 1)}},
     "quan_short": {"label": "Quần short", "group": "bottom", "length": "short",
                    "styles": ["slim", "regular", "wide", "baggy"],
-                   "ease": {"waist": (0, 3, 3), "hip": (3, 12, 2), "thigh": (4, 14, 1)}},
+                   "ease": {"waist": (0, 3, 3), "hip": (2, 8, 2), "thigh": (4, 10, 1)}},
     # ----- Giày dép -----
     "giay": {"label": "Giày", "group": "shoe", "ease": {"foot_len": (0.5, 1.5, 3), "foot_width": (0, 1, 1)}},
     "dep": {"label": "Dép / sandal", "group": "shoe", "ease": {"foot_len": (0.3, 2.0, 3)}},
@@ -145,25 +145,25 @@ STYLES = {
     },
     "bottom": {
         "skinny": {"label": "Ống bó (skinny)", "desc": "Ôm sát từ đùi xuống cổ chân. Thường cần vải co giãn.",
-                   "ease": {"waist": (0, 2), "hip": (0, 5), "thigh": (0, 4)}},
+                   "ease": {"waist": (0, 2), "hip": (0, 3), "thigh": (0, 3)}},
         "slim": {"label": "Ống ôm (slim)", "desc": "Ôm nhẹ đùi và bắp chân, gấu nhỏ, gọn gàng.",
-                 "ease": {"hip": (2, 7), "thigh": (2, 6)}},
+                 "ease": {"hip": (1, 4), "thigh": (1, 4)}},
         "tapered": {"label": "Ống côn (tapered)", "desc": "Thoải mái ở đùi, nhỏ dần về gấu. Hợp người đùi to.",
-                    "ease": {"hip": (3, 9), "thigh": (4, 10)}},
+                    "ease": {"hip": (1, 5), "thigh": (2, 6)}},
         "straight": {"label": "Ống đứng (straight)", "desc": "Rộng đều từ gối xuống gấu, dáng cổ điển.",
-                     "ease": {"hip": (3, 10), "thigh": (5, 11)}},
+                     "ease": {"hip": (1, 6), "thigh": (3, 7)}},
         "regular": {"label": "Regular (vừa)", "desc": "Dáng tiêu chuẩn, hơi rộng hơn ống đứng.",
                     "ease": {}},
         "bootcut": {"label": "Ống loe nhẹ (bootcut)", "desc": "Ôm đùi, loe nhẹ từ gối để vừa cổ giày boot.",
-                    "ease": {"hip": (2, 8), "thigh": (3, 8)}},
+                    "ease": {"hip": (1, 5), "thigh": (2, 5)}},
         "flare": {"label": "Ống loe (flare)", "desc": "Ôm đùi và gối, loe rõ từ gối xuống gấu.",
-                  "ease": {"hip": (2, 8), "thigh": (3, 8)}},
+                  "ease": {"hip": (1, 5), "thigh": (2, 5)}},
         "wide": {"label": "Ống suông / rộng (wide)", "desc": "Rộng thẳng từ đùi xuống, rủ nhẹ, thoải mái.",
-                 "ease": {"hip": (6, 16), "thigh": (10, 22)}},
+                 "ease": {"hip": (4, 10), "thigh": (8, 14)}},
         "baggy": {"label": "Baggy (thùng thình)", "desc": "Rộng nhiều ở mông và đùi, phong cách đường phố.",
-                  "ease": {"hip": (10, 22), "thigh": (14, 28)}},
+                  "ease": {"hip": (7, 14), "thigh": (11, 19)}},
         "jogger": {"label": "Jogger (bo gấu)", "desc": "Cạp chun, thân thoải mái, bo chun ở cổ chân.",
-                   "ease": {"waist": (-4, 3), "hip": (4, 14), "thigh": (5, 14)}},
+                   "ease": {"waist": (-4, 3), "hip": (3, 10), "thigh": (4, 11)}},
     },
 }
 
@@ -292,6 +292,46 @@ def alter_rule(category, style, zone):
     cm = min(rule[0], cat_rule[0])
     note = rule[1] or cat_rule[1]
     return ALTER_ACTION[zone], cm, note
+
+# ---------- Phom dáng quần (mặc lên có đẹp không) ----------
+# Khác với độ vừa: mông / đùi tính độ dư theo % số đo cơ thể, "len" là số cm ống dài hơn chân.
+# Mỗi cặp = (đẹp đến mức này, từ mức này là luộm thuộm). Ở giữa là "hơi thùng", càng dư điểm trừ càng tăng nhanh.
+# Các ngưỡng là ước lượng ban đầu, chỉnh theo mấy chiếc quần bạn thấy đẹp / xấu.
+PHOM = {
+    "skinny": {"hip": (4, 8), "thigh": (6, 12), "len": (2, 6)},
+    "slim": {"hip": (5, 10), "thigh": (8, 15), "len": (2, 6)},
+    "tapered": {"hip": (6, 11), "thigh": (11, 19), "len": (2, 6)},
+    "straight": {"hip": (7, 12), "thigh": (13, 22), "len": (3, 8)},
+    "regular": {"hip": (8, 13), "thigh": (15, 24), "len": (3, 8)},
+    "bootcut": {"hip": (6, 11), "thigh": (10, 17), "len": (4, 9)},
+    "flare": {"hip": (6, 11), "thigh": (10, 17), "len": (5, 10)},
+    "wide": {"hip": (11, 18), "thigh": (26, 38), "len": (4, 10)},
+    "baggy": {"hip": (15, 23), "thigh": (35, 50), "len": (5, 12)},
+    "jogger": {"hip": (11, 18), "thigh": (20, 31), "len": (4, 9)},
+}
+PHOM_BY_CATEGORY = {          # loại đồ vốn rộng hơn quần dài thường
+    "quan_short": {"regular": {"hip": (9, 15), "thigh": (18, 29)}},
+    "jogger": {"regular": PHOM["jogger"]},
+}
+# Người thấp mặc ống rất rộng dễ bị nuốt dáng: dưới 168 cm, mỗi cm hạ ngưỡng mông / đùi 1,5%, tối đa 20%
+PHOM_SHORT = {"styles": {"wide", "baggy"}, "height": 168, "per_cm": 0.015, "max": 0.20}
+# Điểm trừ phom khi xếp hạng = PHOM_COST × mức². Chỉ dùng để chọn giữa các size mặc được (điểm lệch ≤ GOOD_SCORE)
+PHOM_COST = 2.0
+PHOM_LABEL = {"dep": "Đẹp", "bo": "Hơi bó", "hoi": "Hơi thùng", "xau": "Luộm thuộm", "na": "Chưa đủ số đo"}
+
+
+def phom_rule(category, style):
+    """Ngưỡng phom của kiểu dáng; None nếu loại đồ chưa hỗ trợ (áo, giày dép)."""
+    if category not in PANTS_CATS:
+        return None
+    return PHOM_BY_CATEGORY.get(category, {}).get(style) or PHOM.get(style)
+
+
+# ---------- Nhãn kết quả ----------
+GOOD_SCORE, OK_SCORE = 3, 10      # điểm lệch ≤ 3: khá vừa; ≤ 10: tạm được
+# Vùng bắt buộc phải có mới dám kết luận "vừa" (bảng có cân nặng cũng được, vì cân nặng nói lên số đo vòng)
+KEY_ZONE = {"top": "chest", "bottom": "waist", "shoe": "foot_len"}
+
 CHART_TYPE_LABEL = {"garment": "Số đo thực của sản phẩm", "body": "Số đo cơ thể phù hợp"}
 
 # ---------- Bảng size theo chiều cao / cân nặng ----------
@@ -324,6 +364,5 @@ SHAPES = {
                  "desc": "Eo gần bằng ngực. Ưu tiên vừa eo; tránh slim fit vì dễ bó bụng.",
                  "mult": {"waist": 2.0}},
 }
-UPPER_ZONES = {"chest", "shoulder", "neck", "bicep"}
 LENGTH_ZONES = {"sleeve", "torso", "inseam", "outseam"}
 

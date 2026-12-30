@@ -1,9 +1,11 @@
 """Logic chấm độ vừa. Hàm thuần, không phụ thuộc Streamlit → test được bằng pytest."""
 import math
 
-from .config import (BODY_TOL, CATEGORIES, EST_WEIGHT, HW_LABEL, HW_MAX, HW_MIN, HW_RULE, LENGTH_ZONES,
-                     PANTS_CATS, PREF_SHIFT, SHOE_CATS, SHOE_OFFSET_SCALE, SHOE_PENALTY, STRETCH_RELAX,
-                     STRETCH_SKIP, STYLES, TOP_CATS, UPPER_ZONES, ZONE_KIND, ZONE_LABEL,
+from . import phom
+from .body import estimate_missing
+from .config import (BODY_TOL, CATEGORIES, EST_WEIGHT, GOOD_SCORE, HW_LABEL, HW_MAX, HW_MIN, HW_RULE, KEY_ZONE,
+                     LENGTH_ZONES, OK_SCORE, PREF_SHIFT, RESULT_LABEL, SHOE_CATS, SHOE_OFFSET_SCALE,
+                     SHOE_PENALTY, STRETCH_RELAX, STRETCH_SKIP, STYLES, ZONE_KIND, ZONE_LABEL,
                      default_style, pref_applies, ALTER, ALTER_COST, alter_rule)
 
 REF_TOL = {"circ": 2.0, "len": 1.5}     # mẫu chuẩn: chấp nhận lệch ± so với món đang mặc vừa
@@ -24,25 +26,74 @@ def style_ease(category, zone, style):
     return lo + add, hi + add
 
 
-def personal_bounds(refs, body, category, style=None, exclude_id=None):
+def ref_body(ref, body, estimated=()):
+    """Số đo cơ thể lúc món mẫu được xác nhận là vừa (không phải số đo hiện tại: tăng cân thì món mẫu cũng chật).
+    Vùng lúc đó chưa đo: đang ước lượng thì ước lượng lại theo số lúc đó, đã đo sau này thì dùng số đo sau này."""
+    snap = {z: v for z, v in (ref.get("body") or {}).items() if z != "weight"}
+    then = estimate_missing(snap, (ref.get("body") or {}).get("weight"))[0]
+    return {z: snap.get(z) or (then.get(z) if z in estimated else None) or v for z, v in body.items()}
+
+
+def ref_drift(ref, body):
+    """Số đo vòng đã đổi từ 1 cm trở lên so với lúc xác nhận món mẫu → [(vùng, lúc đó, bây giờ)]."""
+    snap = ref.get("body") or {}
+    return [(z, snap[z], body[z]) for z in CATEGORIES[ref["category"]]["ease"]
+            if ZONE_KIND[z] == "circ" and z in ref["values"] and snap.get(z) and body.get(z)
+            and round(abs(snap[z] - body[z]), 1) >= 1]
+
+
+def personal_bounds(refs, body, category, style=None, exclude_id=None, adjust=True, estimated=()):
     """Khoảng độ dư riêng của bạn, suy từ các món mẫu chuẩn CÙNG loại đồ và CÙNG kiểu dáng.
 
-    Độ dư của mẫu = số đo mẫu − số đo cơ thể; khoảng vừa = [nhỏ nhất − dung sai, lớn nhất + dung sai].
-    Vì món mới cũng trừ cùng số đo cơ thể, thực chất app đang so trực tiếp món mới với món mẫu.
+    Độ dư của mẫu = số đo mẫu − số đo cơ thể LÚC thấy vừa; khoảng vừa = [nhỏ nhất − dung sai, lớn nhất + dung sai].
+    Món mới trừ số đo cơ thể hiện tại, nên cơ thể thay đổi thì size gợi ý cũng đổi theo.
+    adjust: chỉnh món mẫu theo hãng của nó, như món mới (trừ vùng đã sửa, vì đó là số bạn đo thật). Đặt False khi món mới cũng dùng số gốc trên bảng size.
     """
     st = style or default_style(category)
     use = [r for r in refs if r["category"] == category and r.get("chart_type", "garment") == "garment"
            and (r.get("style") or default_style(category)) == st and r["id"] != exclude_id]
+    then = {r["id"]: ref_body(r, body, estimated) for r in use}
     out, stretch = {}, {}
     for z in CATEGORIES[category]["ease"]:
         have = [r for r in use if z in r["values"] and body.get(z)]
         if not have:
             continue
-        eases = [r["values"][z] - body[z] for r in have]
+        off = lambda r: (zone_offset(category, z, r.get("offset", 0))
+                         if adjust and z not in r.get("altered", {}) else 0)
+        eases = [r["values"][z] + off(r) - then[r["id"]][z] for r in have]
         tol = REF_TOL[ZONE_KIND[z]]
         out[z] = (round(min(eases) - tol, 1), round(max(eases) + tol, 1))
         stretch[z] = any(r.get("stretch") for r in have)
     return {"bounds": out, "refs": use, "stretch": stretch}
+
+
+def own_reference(refs, item_id, body, chart, estimated=()):
+    """Món đang xem chính là mẫu chuẩn → (personal, chart) để chấm theo chính nó; None nếu không phải.
+    Bạn đã mặc và thấy vừa nên size mẫu là mốc (đồ đã sửa thì tính số sau khi sửa), các size khác so với nó
+    trên những vùng size mẫu có."""
+    me = next((r for r in refs if r["id"] == item_id), None)
+    if not me:
+        return None
+    p = personal_bounds([me], body, me["category"], me.get("style"), adjust=False, estimated=estimated)
+    if not p["bounds"]:
+        return None
+    p["own"] = True
+    rows = {s: {z: v for z, v in row.items() if z in me["values"]} for s, row in chart.items()}
+    return p, {**rows, me["size"]: me["values"]}
+
+
+def altered_zones(orig, new, current=None):
+    """So số trên bảng size với số sau khi sửa → {vùng: cm} các vùng đã đổi. Lên gấu làm ngắn cả dài chân trong
+    lẫn ngoài, nên chỉ đổi một số thì số kia tự đổi theo. current: số đang lưu (mặc định là bảng size)."""
+    now = {**orig, **(current or {})}
+    vals = {z: round(new.get(z) or now[z], 1) for z in orig}
+    if "inseam" in orig and "outseam" in orig:
+        d_in, d_out = vals["inseam"] - now["inseam"], vals["outseam"] - now["outseam"]
+        if d_in and not d_out:
+            vals["outseam"] = round(now["outseam"] + d_in, 1)
+        elif d_out and not d_in:
+            vals["inseam"] = round(now["inseam"] + d_out, 1)
+    return {z: v for z, v in vals.items() if v != round(orig[z], 1)}
 
 
 def ref_warnings(personal, category, style=None):
@@ -136,6 +187,7 @@ def evaluate(body, chart, category, pref="vua", stretch=False, chart_type="garme
     alter: chấp nhận sửa đồ (lên gấu, bóp eo…) → vùng dài / rộng hơn mức vừa trong giới hạn sửa được
            không bị phạt nặng, ghi số cm cần sửa (chỉ với bảng số đo sản phẩm).
     Trả về danh sách size đã xếp hạng; phần tử đầu có n > 0 là size nên chọn.
+    score chỉ nói về độ vừa; phom (quần, xem core/phom.py) là đánh giá riêng, chỉ góp vào thứ tự xếp hạng.
     """
     hw = close_ranges(hw or {})
     unit = SHOE_PENALTY if category in SHOE_CATS else 1
@@ -150,8 +202,11 @@ def evaluate(body, chart, category, pref="vua", stretch=False, chart_type="garme
                 continue
             lo, hi, w = bounds(category, z, pref, stretch, chart_type, style, personal)
             w *= mult.get(z, 1.0) * (EST_WEIGHT if z in estimated else 1.0)
+            # điểm giữa lấy theo vải thường: vải co giãn chỉ cho phép chật hơn, không có nghĩa là nên mặc chật hơn
+            lo0 = bounds(category, z, pref, False, chart_type, style, personal)[0]
+            mid = (lo0 + hi) / 2
             garment = zones[z] + zone_offset(category, z, offset)
-            ease = garment - body[z]
+            ease = round(garment - body[z], 3)          # bỏ sai số dấu phẩy động ở sát mép khoảng
             p = zone_penalty(ease, lo, hi) * unit
             fix = None
             rule = alter_rule(category, style or default_style(category), z) if alter else None
@@ -162,10 +217,10 @@ def evaluate(body, chart, category, pref="vua", stretch=False, chart_type="garme
                 p = ALTER_COST * min(need, rule[1]) + max(0.0, need - rule[1])
                 if round(need, 1) <= rule[1]:
                     # nên sửa về giữa khoảng vừa, nhưng không quá giới hạn
-                    fix = round(min(ease - (lo + hi) / 2, rule[1]), 1)
+                    fix = round(min(ease - mid, rule[1]), 1)
             score += p * w
             # độ lệch khỏi giữa khoảng vừa: dùng để chọn giữa các size cùng "vừa"
-            dev += w * abs(ease - (lo + hi) / 2) / ((hi - lo) or 1)
+            dev += w * abs(ease - mid) / ((hi - lo0) or 1)
             status = "sua" if fix else ("vua" if p == 0 else ("chat" if ease < lo else "rong"))
             detail[z] = {"body": body[z], "garment": round(garment, 1),
                          "ease": round(ease, 1), "lo": lo, "hi": hi, "est": z in estimated,
@@ -184,12 +239,23 @@ def evaluate(body, chart, category, pref="vua", stretch=False, chart_type="garme
                 dev += w * abs(v - (lo + hi) / 2) / ((hi - lo) or 1)
             hwd[m] = {"body": v, "lo": lo, "hi": hi, "status": status, "penalty": round(p * w, 2)}
         results.append({"size": size, "score": round(score, 2), "dev": round(dev, 3),
-                        "n": len(detail) + len(hwd), "detail": detail, "hw": hwd})
+                        "n": len(detail) + len(hwd), "detail": detail, "hw": hwd,
+                        "no_key": KEY_ZONE[CATEGORIES[category]["group"]] not in detail and "weight" not in hwd
+                                  and not (personal or {}).get("own"),
+                        "phom": (phom.judge(detail, body, category, style, pref, personal)
+                                 if chart_type == "garment" and detail else None)})
     # Size thiếu số đo (ít tiêu chí hơn size đầy đủ nhất) xếp sau, để ô trống không bị coi là "vừa"
     max_n = max((r["n"] for r in results), default=0)
     for r in results:
         r["partial"] = 0 < r["n"] < max_n
-    return sorted(results, key=lambda r: (r["n"] == 0, r["partial"], r["score"], r["dev"], -r["n"]))
+
+    def rank(r):
+        """Độ vừa trước. Phom chỉ góp điểm giữa các size mặc được, nên không bao giờ kéo sang size chật hẳn."""
+        if r["score"] > GOOD_SCORE:
+            return True, r["score"]
+        return False, round(r["score"] + (r["phom"] or {}).get("points", 0), 2)
+
+    return sorted(results, key=lambda r: (r["n"] == 0, r["no_key"], r["partial"], *rank(r), r["dev"], -r["n"]))
 
 
 def size_verdict(r):
@@ -212,9 +278,26 @@ def circ_verdict(r, category):
     """
     if not r:
         return "na"
+    return size_verdict(_circ_part(r, category))
+
+
+def _circ_part(r, category):
     det = {z: d for z, d in r["detail"].items() if zone_offset(category, z, 1.0)}
     hw = {} if det else r["hw"]
-    return size_verdict({"n": len(det) + len(hw), "detail": det, "hw": hw})
+    return {"n": len(det) + len(hw), "detail": det, "hw": hw,
+            "score": sum(d["penalty"] for d in (*det.values(), *hw.values()))}
+
+
+def feedback_prediction(r, category, result):
+    """(predicted, predicted_circ) để ghi kèm phản hồi. Lệch ít ("Hơi chật") mà mặc thấy vừa hoặc chật thì
+    app đều đoán đúng → ghi trùng thực tế, để không hiệu chỉnh cả hãng chỉ vì vài mm."""
+    v = size_verdict(r)
+    if v == "na":
+        return None, None
+    circ = circ_verdict(r, category)
+    if circ in ("chat", "rong") and _circ_part(r, category)["score"] <= GOOD_SCORE:
+        circ = result if result in ("vua", circ) else "vua"
+    return v, circ
 
 
 def alterations(r):
@@ -233,93 +316,66 @@ def alterations(r):
 def overall_label(score):
     if score == 0:
         return "Rất vừa", "success"
-    if score <= 3:
+    if score <= GOOD_SCORE:
         return "Khá vừa", "success"
-    if score <= 10:
+    if score <= OK_SCORE:
         return "Tạm được, nên thử trước khi mua", "warning"
     return "Không có size nào thật sự vừa", "error"
 
 
-# ---------- Cảnh báo lệch size giữa các vùng ----------
-def best_by_zone(results, best_size=None):
-    """Size hợp nhất với từng vùng (kể cả chiều cao, cân nặng). Vùng mà best_size đã vừa thì tính cho best_size:
-    size khác nằm gần giữa khoảng hơn không phải lý do để đổi size."""
-    best = {}
-    for r in results:
-        pairs = [(z, d, d["ease"]) for z, d in r["detail"].items()]
-        pairs += [(m, d, d["body"]) for m, d in r["hw"].items()]
-        for z, d, val in pairs:
-            pen = 0 if d["status"] in ("vua", "sua") else d["penalty"]
-            key = (pen, r["size"] != best_size, abs(val - (d["lo"] + d["hi"]) / 2))
-            if z not in best or key < best[z][0]:
-                best[z] = (key, r["size"])
-    return {z: s for z, (_, s) in best.items()}
+def status_word(zone, status):
+    """Chữ cho trạng thái của một vùng: số đo dài thì nói ngắn / dài thay vì chật / rộng."""
+    if zone in LENGTH_ZONES or zone == "foot_len":
+        return {"chat": "Ngắn", "rong": "Dài"}.get(status, RESULT_LABEL[status])
+    return RESULT_LABEL[status]
+
+
+def _misfits(r):
+    """Vùng không vừa, nặng nhất trước → [(vùng, chữ)], cùng hướng với đánh giá tổng của size."""
+    v = size_verdict(r)
+    both = {**r["detail"], **r["hw"]}
+    off = sorted((z for z, d in both.items() if d["status"] == v), key=lambda z: -both[z]["penalty"])
+    return [(z, status_word(z, v)) for z in off]
+
+
+def size_label(r):
+    """Nhãn ngắn cho ô của một size → (mã màu, chữ). Cùng ngưỡng điểm với result_label nên không trái nhau:
+    lệch ít thì ghi "Hơi chật", không ghi "Chật"."""
+    v = size_verdict(r)
+    if v == "na":
+        return v, "Thiếu dữ liệu"
+    if v != "chat" and r["no_key"]:
+        return "na", "Chưa đủ dữ liệu"
+    if v == "vua":
+        return v, "Vừa"
+    if v == "sua":
+        return v, "Vừa nếu sửa"
+    word = _misfits(r)[0][1]
+    return ("rong", f"Hơi {word.lower()}") if r["score"] <= GOOD_SCORE else (v, word)
+
+
+def result_label(r):
+    """Nhãn chính cho size nên chọn → (chữ, success | warning | error), gộp độ vừa, thiếu số đo và phom."""
+    label, kind = overall_label(r["score"])
+    v, level = size_verdict(r), (r.get("phom") or {}).get("level")
+    if r["no_key"] and kind != "error":
+        return "Chưa đủ dữ liệu để kết luận", "warning"
+    if v == "sua":            # còn vùng chật / quá rộng thì sửa cũng không vừa → giữ nhãn theo điểm
+        label = "Vừa nếu sửa"
+    if kind == "success" and level == "xau":
+        return ("Sửa xong vẫn luộm thuộm" if v == "sua" else "Mặc được nhưng form luộm thuộm"), "warning"
+    if kind == "success" and level == "hoi":
+        return ("Vừa nếu sửa, form hơi thùng" if v == "sua" else "Mặc được, form hơi thùng"), kind
+    if kind == "success" and v in ("chat", "rong"):
+        zone, word = _misfits(r)[0]
+        if zone in HW_LABEL:
+            return f"Khá vừa, {HW_LABEL[zone].lower()} hơi {'vượt' if v == 'chat' else 'dưới'} khoảng của size", kind
+        return f"Khá vừa, {label_of(zone).lower()} hơi {word.lower()}", kind
+    return label, kind
 
 
 def label_of(zone):
     return ZONE_LABEL.get(zone) or HW_LABEL.get(zone, zone)
-
-
-def size_conflicts(results, order, category, best_size=None):
-    """None nếu size nên chọn đã vừa, hoặc mọi vùng cùng hợp một size.
-    Ngược lại trả về nhóm vùng theo size + lời khuyên. Lời khuyên chỉ nói "chọn" với đúng size nên chọn;
-    size khác chỉ là "thử thêm", để không trái với kết quả chính."""
-    if not results:
-        return None
-    best = next((r for r in results if r["size"] == best_size), results[0])
-    best_size = best["size"]
-    if size_verdict(best) in ("vua", "sua"):
-        return None
-    by_zone = best_by_zone(results, best_size)
-    if len(set(by_zone.values())) <= 1:
-        return None
-    idx = {s: i for i, s in enumerate(order)}
-    big = lambda sizes: max(sizes, key=lambda s: idx.get(s, 0))
-    groups = {}
-    for z, s in by_zone.items():
-        groups.setdefault(s, []).append(z)
-    groups = dict(sorted(groups.items(), key=lambda kv: idx.get(kv[0], 0)))
-
-    def pick(zs):
-        sizes = [by_zone[z] for z in zs if z in by_zone]
-        return big(sizes) if sizes else None
-
-    go = lambda s: f"chọn {s}" if s == best_size else f"thử thêm {s}"
-    advice = []
-    up, waist = pick(UPPER_ZONES), by_zone.get("waist")
-    if category in TOP_CATS and up and waist and up != waist:
-        if idx[waist] > idx[up]:
-            advice.append(f"Vai/ngực hợp {up} nhưng eo cần {waist}: {go(waist)} dáng regular để không bó bụng, "
-                          f"hoặc {go(up)} nếu vải co giãn.")
-        else:
-            advice.append(f"Vai/ngực cần {up}, eo chỉ cần {waist}: {go(up)} để vừa vai, "
-                          f"ưu tiên dáng slim fit để eo không bị thùng.")
-    low = pick({"hip", "thigh"})
-    if category in PANTS_CATS and waist and low and waist != low:
-        if idx[low] > idx[waist]:
-            advice.append(f"Eo hợp {waist} nhưng mông/đùi cần {low}: {go(low)} và dùng thắt lưng, "
-                          f"hoặc {go(waist)} ở dáng rộng hơn (regular/relaxed).")
-        else:
-            advice.append(f"Eo cần {waist}, mông/đùi chỉ cần {low}: {go(waist)}; "
-                          f"dáng slim/tapered sẽ gọn ống hơn.")
-    off = [z for z in best["detail"] if z in LENGTH_ZONES and by_zone[z] != best_size]
-    names = lambda zs: ", ".join(label_of(z) for z in zs)
-    short = [z for z in off if best["detail"][z]["status"] == "chat"]
-    long = [z for z in off if best["detail"][z]["status"] == "rong"]
-    if short:
-        advice.append(f"{names(short)} của size {best_size} hơi ngắn, mà ngắn thì không sửa dài ra được: "
-                      f"thử thêm {pick(short)} nếu độ dài quan trọng với bạn.")
-    if long:
-        cut = all(alter_rule(category, None, z) for z in long)
-        advice.append(f"{names(long)} của size {best_size} hơi dài: vẫn nên chọn theo số đo vòng, "
-                      + ("phần dài có thể cắt bớt." if cut else "nhưng loại đồ này khó cắt ngắn nên hãy mặc thử."))
-    h, w = by_zone.get("height"), by_zone.get("weight")
-    if h and w and h != w:
-        advice.append(f"Chiều cao hợp {h} nhưng cân nặng hợp {w}: {go(w)}, "
-                      f"vì cân nặng quyết định số đo vòng, còn độ dài dễ sửa hơn.")
-    if not advice:
-        advice.append(f"Size {best_size} cân bằng tốt nhất giữa các vùng. Nên mặc thử nếu có thể.")
-    return {"by_zone": by_zone, "groups": groups, "advice": advice}
 
 
 # ---------- Chuyển bảng từ data_editor ----------

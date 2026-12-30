@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS items (
   color1     TEXT,
   color2     TEXT,
   ref_size   TEXT,
+  ref_altered TEXT,            -- số đo của size mẫu sau khi sửa đồ, JSON {vùng: cm}, chỉ ghi vùng đã đổi
+  ref_body   TEXT,             -- số đo cơ thể lúc xác nhận món mẫu mặc vừa, JSON {vùng: cm, "weight": kg}
   image_url  TEXT,             -- link ảnh sản phẩm (không tốn dung lượng)            -- size đang dùng làm mẫu chuẩn (NULL = không)
   note       TEXT,
   created_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')
@@ -75,6 +77,7 @@ CREATE TABLE IF NOT EXISTS feedback (
   result     TEXT NOT NULL CHECK (result IN ('chat', 'vua', 'rong')),
   predicted  TEXT,
   predicted_circ TEXT,         -- dự đoán chỉ xét số đo vòng (dùng để hiệu chỉnh theo hãng)
+  altered    INTEGER NOT NULL DEFAULT 0,   -- 1: đã bóp / nới số đo vòng → không dùng để hiệu chỉnh theo hãng
   note       TEXT,
   created_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')
 );

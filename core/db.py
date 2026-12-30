@@ -199,17 +199,25 @@ def init(c):
     # Nâng cấp CSDL cũ: thêm cột mới nếu chưa có (dữ liệu cũ giữ nguyên)
     items_cols, fb_cols = c.columns("items"), c.columns("feedback")
     with c.tx() as t:
-        for col in ("style", "color1", "color2", "ref_size", "image_url"):
+        for col in ("style", "color1", "color2", "ref_size", "ref_altered", "ref_body", "image_url"):
             if col not in items_cols:
                 t.execute(f"ALTER TABLE items ADD COLUMN {col} TEXT")
         for col in ("predicted", "predicted_circ"):
             if col not in fb_cols:
                 t.execute(f"ALTER TABLE feedback ADD COLUMN {col} TEXT")
+        if "altered" not in fb_cols:
+            t.execute("ALTER TABLE feedback ADD COLUMN altered INTEGER NOT NULL DEFAULT 0")
         t.executemany(
             """INSERT INTO zones(key, label, grp, kind, guide, sort) VALUES (?,?,?,?,?,?)
                ON CONFLICT(key) DO UPDATE SET label=excluded.label, grp=excluded.grp,
                kind=excluded.kind, guide=excluded.guide, sort=excluded.sort""",
             [(k, l, g, kd, gd, i) for i, (k, l, g, kd, gd) in enumerate(ZONES)])
+    # Món mẫu đặt từ bản cũ chưa ghi số đo cơ thể → coi như vẫn vừa với số đo hiện tại
+    old = [r[0] for r in c.rows("SELECT id FROM items WHERE ref_size IS NOT NULL AND ref_body IS NULL")]
+    body = body_snapshot(c) if old else None
+    if body:
+        with c.tx() as t:
+            t.executemany("UPDATE items SET ref_body = ? WHERE id = ?", [(body, i) for i in old])
 
 
 def storage_label(c):
@@ -246,6 +254,15 @@ def latest_values(c):
         WHERE rn = 1""")]
 
 
+def body_snapshot(c):
+    """Số đo cơ thể mới nhất dạng JSON, để ghi kèm món mẫu; None nếu chưa có số đo."""
+    out = {z: v for z, v, _ in latest_values(c)}
+    w = c.rows("SELECT weight FROM sessions WHERE weight IS NOT NULL ORDER BY measured_at DESC, id DESC LIMIT 1")
+    if w:
+        out["weight"] = w[0][0]
+    return json.dumps(out) if out else None
+
+
 def weights(c):
     return c.df("""SELECT measured_at, weight FROM sessions
                    WHERE weight IS NOT NULL ORDER BY measured_at, id""")
@@ -264,14 +281,16 @@ def save_item(c, category, brand, name, url, stretch, chart_type, chart, note=""
               style=None, color1=None, color2=None, ref_size=None, image_url=None):
     hw = hw or {}
     order = list(dict.fromkeys([*chart, *hw]))
+    ref_size = ref_size if ref_size in chart else None
+    ref_body = body_snapshot(c) if ref_size else None
     with c.tx() as t:
         iid = t.insert(
             """INSERT INTO items(category, brand, name, url, stretch, chart_type, note, style,
-                                 color1, color2, ref_size, image_url)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                 color1, color2, ref_size, ref_body, image_url)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (category, brand or None, name or None, url or None, int(bool(stretch)),
              chart_type, note or None, style or None, color1 or None, color2 or None,
-             ref_size if ref_size in chart else None, image_url or None))
+             ref_size, ref_body, image_url or None))
         t.executemany(
             "INSERT INTO chart_values(item_id, size, pos, zone, value_cm) VALUES (?,?,?,?,?)",
             [(iid, size, order.index(size), z, v) for size, zs in chart.items() for z, v in zs.items()])
@@ -316,14 +335,15 @@ def update_item(c, iid, brand, name, url, stretch, chart_type, chart, hw=None, s
     giữ mẫu chuẩn nếu size đó vẫn còn và bảng vẫn là số đo sản phẩm."""
     hw = hw or {}
     order = list(dict.fromkeys([*chart, *hw]))
-    cur = c.one("SELECT ref_size FROM items WHERE id = ?", (iid,)) or {}
+    cur = c.one("SELECT ref_size, ref_altered FROM items WHERE id = ?", (iid,)) or {}
     ref = cur.get("ref_size")
     ref = ref if (ref in chart and chart_type == "garment") else None
+    altered = {z: v for z, v in _altered(cur.get("ref_altered")).items() if z in chart.get(ref, {})}
     with c.tx() as t:
         t.execute("""UPDATE items SET brand = ?, name = ?, url = ?, stretch = ?, chart_type = ?, style = ?,
-                     ref_size = ? WHERE id = ?""",
+                     ref_size = ?, ref_altered = ? WHERE id = ?""",
                   (brand or None, name or None, url or None, int(bool(stretch)), chart_type, style or None,
-                   ref, iid))
+                   ref, json.dumps(altered) if altered else None, iid))
         t.execute("DELETE FROM chart_values WHERE item_id = ?", (iid,))
         t.execute("DELETE FROM chart_ranges WHERE item_id = ?", (iid,))
         t.executemany(
@@ -361,23 +381,45 @@ def image_stats(c):
 
 
 def set_ref(c, iid, size):
-    """Đặt (size) hoặc bỏ (None) món đồ làm mẫu chuẩn."""
+    """Đặt (size) hoặc bỏ (None) món đồ làm mẫu chuẩn. Số đo sau khi sửa của size cũ bị xoá theo."""
+    body = body_snapshot(c) if size else None
     with c.tx() as t:
-        t.execute("UPDATE items SET ref_size = ? WHERE id = ?", (size or None, iid))
+        t.execute("UPDATE items SET ref_size = ?, ref_altered = NULL, ref_body = ? WHERE id = ?",
+                  (size or None, body, iid))
+
+
+def confirm_ref(c, iid):
+    """Món mẫu vẫn mặc vừa với số đo hiện tại → lấy số đo hiện tại làm mốc mới."""
+    body = body_snapshot(c)
+    with c.tx() as t:
+        t.execute("UPDATE items SET ref_body = ? WHERE id = ?", (body, iid))
+
+
+def _altered(text):
+    return json.loads(text) if text else {}
+
+
+def set_ref_altered(c, iid, values):
+    """Số đo của size mẫu sau khi sửa đồ: {vùng: cm} các vùng đã đổi; rỗng = chưa sửa gì."""
+    with c.tx() as t:
+        t.execute("UPDATE items SET ref_altered = ? WHERE id = ?", (json.dumps(values) if values else None, iid))
 
 
 def list_refs(c):
-    """Các món mẫu chuẩn kèm số đo của đúng size đã chọn."""
+    """Các món mẫu chuẩn kèm số đo của đúng size đã chọn (đồ đã sửa thì lấy số sau khi sửa)."""
     out = {}
-    for iid, cat, sty, stc, ct, br, nm, rs, z, v in c.rows("""
+    for iid, cat, sty, stc, ct, br, nm, rs, alt, rb, z, v in c.rows("""
             SELECT i.id, i.category, i.style, i.stretch, i.chart_type, i.brand, i.name, i.ref_size,
-                   cv.zone, cv.value_cm
+                   i.ref_altered, i.ref_body, cv.zone, cv.value_cm
             FROM items i JOIN chart_values cv ON cv.item_id = i.id AND cv.size = i.ref_size
             WHERE i.ref_size IS NOT NULL ORDER BY i.id"""):
-        d = out.setdefault(iid, {"id": iid, "category": cat, "style": sty, "stretch": bool(stc),
-                                 "chart_type": ct, "size": rs, "values": {},
+        d = out.setdefault(iid, {"id": iid, "category": cat, "brand": br, "style": sty, "stretch": bool(stc),
+                                 "chart_type": ct, "size": rs, "values": {}, "altered": _altered(alt),
+                                 "body": json.loads(rb) if rb else {},
                                  "label": " · ".join(x for x in (br, nm) if x) or f"Món #{iid}"})
-        d["values"][z] = v
+        d["values"][z] = d["altered"].get(z, v)
+    for d in out.values():
+        d["offset"] = brand_offset(c, d["brand"], d["category"])[0]
     return list(out.values())
 
 
@@ -386,19 +428,19 @@ def delete_item(c, iid):
         t.execute("DELETE FROM items WHERE id = ?", (iid,))
 
 
-def add_feedback(c, item_id, size, result, note="", predicted=None, predicted_circ=None):
+def add_feedback(c, item_id, size, result, note="", predicted=None, predicted_circ=None, altered=False):
     """predicted: dự đoán chung của size; predicted_circ: dự đoán chỉ xét số đo vòng (fit.circ_verdict),
-    'na' = bảng size không có số đo vòng để so."""
+    'na' = bảng size không có số đo vòng để so. altered: đã bóp / nới món đồ trước khi mặc thấy như vậy."""
     predicted = predicted if predicted in FEEDBACK_SCORE else None
     predicted_circ = predicted_circ if predicted_circ in (*FEEDBACK_SCORE, "na") else None
     with c.tx() as t:
-        t.execute("INSERT INTO feedback(item_id, size, result, note, predicted, predicted_circ) "
-                  "VALUES (?,?,?,?,?,?)",
-                  (item_id, size, result, note or None, predicted, predicted_circ))
+        t.execute("INSERT INTO feedback(item_id, size, result, note, predicted, predicted_circ, altered) "
+                  "VALUES (?,?,?,?,?,?,?)",
+                  (item_id, size, result, note or None, predicted, predicted_circ, int(bool(altered))))
 
 
 def list_feedback(c, item_id):
-    return c.df("""SELECT id, created_at, size, predicted, result, note FROM feedback
+    return c.df("""SELECT id, created_at, size, predicted, result, altered, note FROM feedback
                    WHERE item_id = ? ORDER BY id DESC""", (item_id,))
 
 
@@ -410,11 +452,12 @@ def brand_offset(c, brand, category):
     app đoán 'vừa'. Co về 0 khi ít phản hồi, giới hạn ±4 cm.
     Hiệu chỉnh chỉ cộng vào số đo vòng nên so với dự đoán của riêng số đo vòng (predicted_circ): app báo
     'chật' vì ống ngắn mà mặc thấy 'vừa' → không hiệu chỉnh. Phản hồi cũ chưa có → dùng dự đoán chung.
+    Đồ đã bóp / nới thì mặc vừa hay không là do thợ sửa, không nói gì về hãng → bỏ qua.
     """
     if not brand:
         return 0.0, 0
     rows = c.rows("""SELECT f.result, f.predicted, f.predicted_circ FROM feedback f JOIN items i ON i.id = f.item_id
-                     WHERE lower(i.brand) = lower(?) AND i.category = ?""", (brand.strip(), category))
+                     WHERE lower(i.brand) = lower(?) AND i.category = ? AND f.altered = 0""", (brand.strip(), category))
     diffs = []
     for res, pred, circ in rows:
         if res == (pred or "vua"):

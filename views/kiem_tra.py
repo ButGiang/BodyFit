@@ -102,7 +102,7 @@ with card("step1"):
     if est:
         st.caption("Ước lượng: " + " · ".join(f"{ZONE_LABEL[z]} ≈ {fmt(v)} cm" for z, v in est.items())
                    + ". Đo thật sẽ chính xác hơn.")
-    personal = personal_bounds(state.refs(), full, cat, style)
+    personal = personal_bounds(state.refs(), full, cat, style, estimated=est)
     if personal["bounds"]:
         names = ", ".join(f"{r['label']} (size {r['size']})" for r in personal["refs"])
         use_ref = st.toggle(f"So với mẫu chuẩn của bạn ({len(personal['refs'])} món)", value=True, key=K("useref"),
@@ -224,8 +224,8 @@ with card("step3"):
     if not chart and not hw:
         st.info("Nhập ít nhất một size có số đo hoặc khoảng chiều cao/cân nặng để xem kết quả.")
     else:
-        offset, n_fb = state.brand_offset(brand.strip(), cat) if brand.strip() else (0.0, 0)
-        result_view(full, chart, cat, chart_type, stretch, offset, n_fb, key=K("rv"),
+        offset, _ = state.brand_offset(brand.strip(), cat) if brand.strip() else (0.0, 0)
+        result_view(full, chart, cat, chart_type, stretch, offset, key=K("rv"),
                     hw=hw, weight=weight, estimated=frozenset(est), shape=body_shape(body),
                     style=style, personal=personal)
 

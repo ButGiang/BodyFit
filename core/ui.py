@@ -2,19 +2,18 @@
 import pandas as pd
 import streamlit as st
 
-from .config import (CATEGORIES, HW_LABEL, HW_MAX, HW_MIN, HW_UNIT, PANTS_CATS, PREF_LABEL, RESULT_LABEL,
-                     SHOE_CATS, SHOE_OFFSET_SCALE, STATUS_ICON, STYLES, TOP_CATS, ZONE_LABEL, ALTER, alter_rule)
-from .fit import (alterations, evaluate, label_of, overall_label, ref_warnings, size_conflicts, size_order,
-                  size_verdict)
+from .config import (CATEGORIES, HW_LABEL, HW_MAX, HW_MIN, HW_UNIT, KEY_ZONE, PHOM_LABEL, PREF_LABEL,
+                     SHOE_CATS, SHOE_OFFSET_SCALE, STATUS_ICON, ZONE_LABEL, ALTER, alter_rule)
+from .fit import (alterations, evaluate, label_of, ref_warnings, result_label, size_label, size_order,
+                  size_verdict, status_word)
 from .style import esc, fmt, render
 
 HW_STATUS = {"vua": "Trong khoảng", "chat": "Vượt khoảng", "rong": "Dưới khoảng"}
-VERDICT_TXT = {"na": "Thiếu dữ liệu", "vua": "Vừa", "chat": "Chật", "rong": "Rộng", "sua": "Vừa nếu sửa"}
+PHOM_TONE = {"dep": "vua", "bo": "rong", "hoi": "rong", "xau": "chat", "na": "na"}     # mã màu dùng lại của độ vừa
 
 
 def size_status(r):
-    v = size_verdict(r)
-    txt = VERDICT_TXT[v]
+    v, txt = size_label(r)
     if r.get("partial"):
         txt += " · thiếu số đo"
     return v, txt
@@ -26,6 +25,13 @@ def _track(lo, hi, value, status):
     return (f'<div class="bf-track"><div class="bf-range" style="left:{pct(lo):.1f}%;'
             f'width:{max(pct(hi) - pct(lo), 1.5):.1f}%"></div>'
             f'<div class="bf-marker {status}" style="left:{pct(value):.1f}%"></div></div>')
+
+
+def phom_box(p):
+    body = "".join(f"<br>{esc(x)}." for x in p["reasons"])
+    tone = " warn" if p["level"] in ("hoi", "xau") else ""
+    return (f'<div class="bf-note{tone}"><b>Form dáng: </b>'
+            f'<b class="s-{PHOM_TONE[p["level"]]}">{PHOM_LABEL[p["level"]]}</b>{body}</div>')
 
 
 def zone_bar(zone, d):
@@ -44,7 +50,7 @@ def zone_bar(zone, d):
 
     return f"""<div class="bf-zone">
       <div class="bf-zone-head"><span>{esc(ZONE_LABEL[zone])}{est}</span>
-        <span class="bf-tag {s}">{RESULT_LABEL[s]} · {e:+.1f} cm</span></div>
+        <span class="bf-tag {s}">{status_word(zone, s)} · {e:+.1f} cm</span></div>
       {_track(lo, hi, e, s)}
       <div class="bf-zone-foot"><span>Cơ thể: <b>{body_txt} cm</b></span>
         <span>Món đồ: <b>{fmt(d['garment'])} cm</b></span>
@@ -68,13 +74,8 @@ def hw_bar(metric, d):
         <span>Size phù hợp: {hw_text(lo, hi)} {u}</span></div></div>"""
 
 
-def shape_box(shape):
-    return (f'<div class="bf-note"><b>Dáng người: {esc(shape["label"])}</b> · ngực − eo = {fmt(shape["drop"])} cm'
-            f'<br>Nên chọn <b>{esc(shape["fit"])}</b>. {esc(shape["desc"])}</div>')
-
-
 @st.fragment
-def result_view(body, chart, category, chart_type, stretch, offset=0.0, n_feedback=0, key="rv",
+def result_view(body, chart, category, chart_type, stretch, offset=0.0, key="rv",
                 hw=None, weight=None, estimated=(), shape=None, style=None, personal=None):
     """Là fragment: đổi 'kiểu mặc' chỉ chạy lại phần này, không chạy lại cả trang."""
     hw = hw or {}
@@ -101,62 +102,42 @@ def result_view(body, chart, category, chart_type, stretch, offset=0.0, n_feedba
 
     best = ok[0]
     order = size_order(chart, hw)
-    label, kind = overall_label(best["score"])
+    label, kind = result_label(best)
     tone = {"success": "", "warning": "warn", "error": "bad"}[kind]
-    sub = f"Điểm lệch {fmt(best['score'], 2)} · so sánh {best['n']} tiêu chí"
-    fixes = alterations(best)
-    if size_verdict(best) == "sua":       # còn vùng chật / quá rộng thì sửa cũng không vừa → giữ nhãn theo điểm
-        label = "Vừa nếu sửa"
-        sub = "Cần " + ", ".join(f"{a} khoảng {fmt(cm)} cm" for a, cm in fixes) + " · " + sub
-    grp = STYLES.get(CATEGORIES[category]["group"], {})
-    if style in grp:
-        sub += f" · kiểu {grp[style]['label']}"
-    if personal and any(d.get("ref") for d in best["detail"].values()):
-        sub += f" · so với {len(personal['refs'])} mẫu chuẩn của bạn"
-    n_est = sum(1 for d in best["detail"].values() if d.get("est"))
-    if n_est:
-        sub += f" · {n_est} vùng dùng số ước lượng"
+    sub = []                    # chỉ ghi việc cần làm hoặc điều làm số hiển thị khác bảng size
+    if best["no_key"]:
+        key_zone = ZONE_LABEL[KEY_ZONE[CATEGORIES[category]["group"]]].lower()
+        sub.append(f"Thiếu {key_zone} (của bạn hoặc của món đồ)")
+    if size_verdict(best) == "sua":
+        sub.append("Cần " + ", ".join(f"{a} khoảng {fmt(cm)} cm" for a, cm in alterations(best)))
     if offset:
         eff = offset * SHOE_OFFSET_SCALE if category in SHOE_CATS else offset
-        where = "chiều dài chân" if category in SHOE_CATS else "số đo vòng"
-        sub += f" · đã hiệu chỉnh theo hãng {eff:+.1f} cm ({where}) từ {n_feedback} phản hồi"
+        sub.append(f"Đã chỉnh theo hãng {eff:+.1f} cm")
+    sub_html = f'<div class="bf-result-sub">{esc(" · ".join(sub))}</div>' if sub else ""
     render(f"""<div class="bf-result {tone}"><div class="bf-size">{esc(best['size'])}</div>
                <div><div class="bf-result-eyebrow">Size nên chọn</div>
-               <div class="bf-result-title">{esc(label)}</div>
-               <div class="bf-result-sub">{esc(sub)}</div></div></div>""")
+               <div class="bf-result-title">{esc(label)}</div>{sub_html}</div></div>""")
 
     # Ô từng size, giữ thứ tự gốc của bảng size
     tiles = []
     for size in order:
         r = next(x for x in res if x["size"] == size)
         s, txt = size_status(r)
+        p = r.get("phom")
+        phom = (f'<div class="bf-tile-st s-{PHOM_TONE[p["level"]]}">Form: {PHOM_LABEL[p["level"]].lower()}</div>'
+                if p and p["level"] != "na" else "")
         cls = "bf-tile best" if size == best["size"] else "bf-tile"
         tiles.append(f'<div class="{cls}"><div class="bf-tile-size">{esc(size)}</div>'
-                     f'<div class="bf-tile-st s-{s}">{txt}</div></div>')
+                     f'<div class="bf-tile-st s-{s}">{txt}</div>{phom}</div>')
     render('<div class="bf-tiles">' + "".join(tiles) + "</div>")
-    partial = [r["size"] for r in ok if r.get("partial")]
-    if partial:
-        st.caption(f"Size {', '.join(partial)} thiếu một số số đo so với các size khác nên được xếp sau. "
-                   "Điền đủ bảng size để so sánh chính xác.")
+    if best.get("phom"):
+        render(phom_box(best["phom"]))
 
-    # Cảnh báo lệch size giữa các vùng
-    conflict = size_conflicts(ok, order, category, best["size"])
-    if conflict:
-        groups = " · ".join(f"<b>{esc(s)}</b>: {esc(', '.join(label_of(z) for z in zs))}"
-                            for s, zs in conflict["groups"].items())
-        tips = "".join(f"<li>{esc(t)}</li>" for t in conflict["advice"])
-        render(f'<div class="bf-note warn"><b>Các vùng hợp với size khác nhau</b><br>{groups}'
-               f'<ul>{tips}</ul></div>')
-
-    # Dáng người chủ yếu ảnh hưởng áo; với quần chỉ đáng nhắc khi đầy bụng (eo quan trọng hơn)
     warn = ref_warnings(personal, category, style) if chart_type == "garment" else []
     if warn:
         txt = ", ".join(f"{label_of(z)} {d:+.1f} cm" for z, d in warn)
         render(f'<div class="bf-note warn"><b>Mẫu chuẩn lệch nhiều so với mức chung</b><br>{esc(txt)}. '
                'Nếu bạn vẫn mặc món mẫu thấy vừa, có thể số đo cơ thể ở vùng này chưa chính xác. Nên đo lại.</div>')
-
-    if shape and (category in TOP_CATS or (category in PANTS_CATS and shape["key"] == "day_bung")):
-        render(shape_box(shape))
 
     bars = "".join(zone_bar(z, d) for z, d in best["detail"].items())
     bars += "".join(hw_bar(m, d) for m, d in best["hw"].items())
@@ -168,6 +149,8 @@ def result_view(body, chart, category, chart_type, stretch, offset=0.0, n_feedba
         rows = []
         for r in res:
             row = {"Size": r["size"], "Điểm lệch": r["score"] if r["n"] else None}
+            if any(x.get("phom") for x in res):
+                row["Form"] = PHOM_LABEL[r["phom"]["level"]] if r.get("phom") else "—"
             for z in zones:
                 d = r["detail"].get(z)
                 row[ZONE_LABEL[z]] = f"{STATUS_ICON[d['status']]} {d['ease']:+.1f}" if d else "—"
@@ -177,5 +160,3 @@ def result_view(body, chart, category, chart_type, stretch, offset=0.0, n_feedba
                                     if d else "—")
             rows.append(row)
         st.dataframe(pd.DataFrame(rows), hide_index=True)
-        st.caption("Số ± là độ dư (cm) = số đo món đồ − số đo cơ thể. Cột chiều cao/cân nặng là khoảng "
-                   "của size. Điểm lệch càng thấp càng vừa.")

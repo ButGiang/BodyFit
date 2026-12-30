@@ -7,8 +7,8 @@ from core.config import (CATEGORIES, CHART_TYPE_LABEL, RESULT_LABEL, SHOE_CATS, 
                          default_style, styles_for)
 from core.color_ui import color_chip, color_select, set_color, swatch
 from core.colors import dominant_colors, info
-from core.fit import (circ_verdict, df_to_chart, df_to_hw, evaluate, hw_to_rows, mm_cells, personal_bounds, size_order,
-                      size_verdict)
+from core.fit import (altered_zones, df_to_chart, df_to_hw, evaluate, feedback_prediction, hw_to_rows, mm_cells, own_reference,
+                      personal_bounds, ref_drift, size_order)
 from core.images import clean_url, data_uri, img_tag, item_src, looks_like_page, make_thumb, thumb_bytes
 from core.style import card, card_title, empty_state, esc, fmt, icon, page_header, render
 from core.ui import hw_text, result_view
@@ -147,15 +147,24 @@ with card("detail"):
         full, est = estimate_missing(body, weight)
         est = {z: v for z, v in est.items() if z in zones_cat}
         full = {z: v for z, v in full.items() if z in body or z in est or z == "height"}
-    # mẫu chuẩn khác cùng loại + kiểu dáng (không so món với chính nó)
-    personal = personal_bounds(state.refs(), full, it["category"], style, exclude_id=sel) if full else None
-    if personal is not None and not personal["bounds"]:
-        personal = None
+    off, _ = state.brand_offset(it["brand"] or "", it["category"])
+    personal = personal_raw = None         # personal_raw: theo số gốc trên bảng size, để ghi dự đoán khi phản hồi
+    fit_chart, fit_hw = chart, hw
+    if full:
+        own = own_reference(state.refs(), sel, full, chart, est)
+        if own:                            # đã mặc thấy vừa: chấm theo chính món này, không cần chỉnh theo hãng
+            personal, fit_chart = own
+            personal_raw, fit_hw, off = personal, {}, 0.0
+        else:
+            personal, personal_raw = (personal_bounds(state.refs(), full, it["category"], style, adjust=a,
+                                                      estimated=est)
+                                      for a in (True, False))
+            if not personal["bounds"]:
+                personal = personal_raw = None
     with left:
         if full is not None:
-            off, n = state.brand_offset(it["brand"] or "", it["category"])
-            result_view(full, chart, it["category"], it["chart_type"], bool(it["stretch"]), off, n,
-                        key=f"tu_{sel}", hw=hw, weight=weight, estimated=frozenset(est),
+            result_view(full, fit_chart, it["category"], it["chart_type"], bool(it["stretch"]), off,
+                        key=f"tu_{sel}", hw=fit_hw, weight=weight, estimated=frozenset(est),
                         shape=body_shape(body), style=style, personal=personal)
         else:
             st.info("Nhập số đo ở trang Số đo cơ thể để xem độ vừa.")
@@ -166,24 +175,28 @@ with card("detail"):
             result = st.radio("Thực tế mặc", ["chat", "vua", "rong"], index=1, horizontal=True,
                               format_func=RESULT_LABEL.get)
             note = st.text_input("Ghi chú")
+            altered = it["category"] not in SHOE_CATS and st.checkbox(
+                "Đã bóp hoặc nới trước khi mặc (không tính lên gấu)",
+                help="Đồ đã sửa thì app không dùng phản hồi này để hiệu chỉnh theo hãng.")
             if st.form_submit_button("Lưu phản hồi", type="primary"):
                 predicted = predicted_circ = None
                 if full is not None:   # dự đoán trên bảng size gốc, chưa hiệu chỉnh theo hãng
-                    res = evaluate(full, chart, it["category"], "vua", bool(it["stretch"]), it["chart_type"],
-                                   0.0, hw=hw, weight=weight, estimated=frozenset(est),
-                                   shape=body_shape(body), style=style, personal=personal)
+                    res = evaluate(full, fit_chart, it["category"], "vua", bool(it["stretch"]), it["chart_type"],
+                                   0.0, hw=fit_hw, weight=weight, estimated=frozenset(est),
+                                   shape=body_shape(body), style=style, personal=personal_raw)
                     mine = next((r for r in res if r["size"] == size), None)
-                    v = size_verdict(mine)
-                    if v != "na":
-                        predicted, predicted_circ = v, circ_verdict(mine, it["category"])
-                state.add_feedback(sel, size, result, note, predicted=predicted, predicted_circ=predicted_circ)
+                    predicted, predicted_circ = feedback_prediction(mine, it["category"], result)
+                state.add_feedback(sel, size, result, note, predicted=predicted, predicted_circ=predicted_circ,
+                                   altered=altered)
                 st.rerun()
 
         fb = state.feedback(sel)
         if not fb.empty:
             st.dataframe(fb.assign(result=fb["result"].map(RESULT_LABEL),
-                                   predicted=fb["predicted"].map(RESULT_LABEL).fillna("—")).rename(columns={
+                                   predicted=fb["predicted"].map(RESULT_LABEL).fillna("—"),
+                                   altered=fb["altered"].map(lambda v: "Có" if v else "")).rename(columns={
                 "created_at": "Ngày", "size": "Size", "predicted": "App dự đoán", "result": "Thực tế",
+                "altered": "Đã bóp / nới",
                 "note": "Ghi chú"})
                 .drop(columns="id"), hide_index=True)
 
@@ -197,11 +210,32 @@ with card("detail"):
             sty_lbl = grp_styles.get(style, {}).get("label", "")
             st.success(f"Đang là mẫu chuẩn (size {cur}). Món {CATEGORIES[it['category']]['label'].lower()}"
                        f"{' · ' + sty_lbl if sty_lbl else ''} khác sẽ được so với món này.", icon=":material/verified:")
+            me = next(r for r in state.refs() if r["id"] == sel)
             if full:
                 render('<div class="bf-taglist">' + "".join(
-                    f'<span class="bf-tag cat">{esc(ZONE_LABEL[z])} {v - full[z]:+.1f} cm</span>'
-                    for z, v in chart[cur].items() if full.get(z)) + "</div>")
+                    f'<span class="bf-tag {"sua" if z in me["altered"] else "cat"}">{esc(ZONE_LABEL[z])} '
+                    f'{v - full[z]:+.1f} cm{" · đã sửa" if z in me["altered"] else ""}</span>'
+                    for z, v in me["values"].items() if full.get(z)) + "</div>")
                 st.caption("Độ dư của món mẫu = số đo món − số đo cơ thể hiện tại.")
+            drift = ref_drift(me, body)
+            if drift:
+                st.warning("Số đo của bạn đã đổi từ lúc xác nhận món này vừa: "
+                           + ", ".join(f"{ZONE_LABEL[z].lower()} {fmt(a)} → {fmt(b)} cm" for z, a, b in drift)
+                           + ". Nếu giờ mặc vẫn vừa thì bấm nút dưới để cập nhật.")
+                if st.button("Vẫn mặc vừa", key=f"okref_{sel}", icon=":material/check:"):
+                    state.confirm_ref(sel)
+                    st.rerun()
+            with st.expander("Số đo sau khi sửa đồ", icon=":material/content_cut:", expanded=bool(me["altered"])):
+                with st.form(f"alt_{sel}_{cur}", border=False):
+                    cells = st.columns(2)
+                    new = {z: cells[i % 2].number_input(f"{ZONE_LABEL[z]} (cm)", min_value=0.0, step=0.5,
+                                                        value=float(v), format="%.1f", key=f"alt_{sel}_{cur}_{z}")
+                           for i, (z, v) in enumerate(me["values"].items())}
+                    if st.form_submit_button("Lưu số đo sau khi sửa", icon=":material/save:"):
+                        state.set_ref_altered(sel, altered_zones(chart[cur], new, me["values"]))
+                        for z in new:                      # nạp lại ô nhập theo số vừa lưu
+                            ss.pop(f"alt_{sel}_{cur}_{z}", None)
+                        st.rerun()
             if st.button("Bỏ mẫu chuẩn", key=f"unref_{sel}", icon=":material/remove_done:"):
                 state.set_ref(sel, None)
                 st.rerun()

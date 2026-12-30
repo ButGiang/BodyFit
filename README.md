@@ -16,7 +16,8 @@ Python · Streamlit · SQLite · Gemini (tuỳ chọn)</p>
   - Hỗ trợ **bảng size theo chiều cao & cân nặng** (kiểu Shopee), dùng riêng hoặc kèm bảng số đo.
   - Tuỳ chọn vải co giãn và kiểu mặc ôm / vừa / rộng.
   - Gợi ý size nên chọn, kèm thanh độ vừa cho từng vùng.
-  - **Cảnh báo lệch size** khi vai, ngực, eo, chiều cao, cân nặng hợp các size khác nhau, kèm lời khuyên.
+  - **Form dáng quần** (đẹp / hơi thùng / luộm thuộm), chấm riêng với độ vừa: độ dư mông, đùi tính theo % cơ thể
+    và theo kiểu dáng, cộng độ dài ống và chiều cao (ống rộng). Dùng để chọn giữa các size đều mặc được.
 - **Tỉ lệ cơ thể (thông số nam):**
   - Ước lượng vùng chưa đo từ chiều cao, cân nặng và các vùng đã đo (tính nửa trọng số, có đánh dấu).
   - Nhận diện dáng người theo độ chênh ngực − eo: thể thao → slim fit, cân đối → regular,
@@ -25,9 +26,12 @@ Python · Streamlit · SQLite · Gemini (tuỳ chọn)</p>
   (WebP, tối đa 480 px) và lưu trong CSDL. Hiện ở thẻ Tủ đồ, trang chi tiết, trình phối đồ; dùng được để lấy màu.
 - **Mẫu chuẩn:** đánh dấu món bạn đang mặc vừa (ở Tủ đồ hoặc khi lưu ở Kiểm tra đồ). Các món cùng loại và
   cùng kiểu dáng sẽ được so với món đó (±2 cm số đo vòng, ±1,5 cm số đo dài) thay cho khoảng chung;
-  app nhắc đo lại nếu mẫu lệch quá xa mức chung.
+  app nhắc đo lại nếu mẫu lệch quá xa mức chung. Đồ đã lên gấu, bóp eo… thì nhập số đo sau khi sửa,
+  app so với số đó; bảng size gốc vẫn giữ nguyên. Mẫu được ghi kèm số đo cơ thể lúc đó, nên khi bạn tăng / giảm cân
+  size gợi ý đổi theo; món mẫu vẫn vừa thì bấm **Vẫn mặc vừa** để cập nhật mốc.
 - **Tủ đồ:** lưu món đã kiểm tra, ghi phản hồi chật / vừa / rộng. App lưu kèm dự đoán của nó và chỉ hiệu chỉnh
   theo hãng khi thực tế khác dự đoán (chỉ cộng vào số đo vòng; giày dép thu nhỏ còn 1/4, chỉ chiều dài chân).
+  Lệch ít hoặc đồ đã bóp / nới thì không tính.
 - **Dữ liệu & cài đặt:** sao lưu / khôi phục file `.json` (nhận cả file `.db` cũ để chuyển dữ liệu lên máy chủ).
 - **Màu sắc & phối đồ:**
   - Gắn màu chính / màu phụ cho từng món: bảng 25 màu thời trang nam, chọn mã màu tự do, hoặc lấy màu từ ảnh sản phẩm.
@@ -83,7 +87,7 @@ vào `.streamlit/secrets.toml` rồi chạy `run.bat`.
 
 ## Tuỳ chỉnh
 Mọi con số nằm trong `core/config.py`: vùng đo, loại đồ, độ dư (ease) min/max và trọng số,
-mức ôm/rộng, mức co giãn. Thêm loại đồ mới chỉ cần thêm vào `CATEGORIES`.
+mức ôm/rộng, mức co giãn, ngưỡng form dáng quần (`PHOM`). Thêm loại đồ mới chỉ cần thêm vào `CATEGORIES`.
 Giao diện (màu, font, thẻ) nằm trong `core/style.py`.
 
 ## Cấu trúc
@@ -92,6 +96,7 @@ app.py              điều hướng, logo, sidebar
 views/              5 trang giao diện
 core/config.py      cấu hình vùng đo, độ dư
 core/fit.py         logic chấm độ vừa (hàm thuần)
+core/phom.py        chấm form dáng quần (hàm thuần)
 core/db.py          lưu trữ SQLite / PostgreSQL
 core/auth.py        băm & kiểm tra mật khẩu
 core/state.py       cache + kết nối cho Streamlit

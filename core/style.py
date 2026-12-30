@@ -180,8 +180,6 @@ button[kind="primary"]:hover, [data-testid="stBaseButton-primary"]:hover{filter:
   background:#F5F7FF;border:1px solid #E0E7FF;color:#374151;}
 .bf-note b{color:var(--bf-ink);}
 .bf-note.warn{background:#FFFBEB;border-color:#FDE68A;}
-.bf-note ul{margin:.4rem 0 0 1.1rem;padding:0;}
-.bf-note li{margin:.15rem 0;}
 .bf-track{position:relative;height:8px;background:#F1F3F9;border-radius:99px;margin:.65rem 0 .45rem;}
 .bf-range{position:absolute;top:0;bottom:0;background:#BBF0D6;border-radius:99px;}
 .bf-marker{position:absolute;top:50%;width:16px;height:16px;border-radius:50%;transform:translate(-50%,-50%);
