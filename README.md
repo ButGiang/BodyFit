@@ -10,6 +10,7 @@ Python · Streamlit · SQLite · Gemini (tuỳ chọn)</p>
 - **Kiểm tra đồ:** 8 loại áo (thun, polo, sơ mi, ba lỗ, len/nỉ, hoodie, áo khoác, blazer), 5 loại quần (jean, kaki/chino, âu, jogger, short), giày, dép.
   - **Kiểu dáng:** áo muscle / slim / regular / relaxed / oversize / boxy; quần skinny / slim / tapered /
     straight / regular / bootcut / flare / wide (ống suông) / baggy / jogger. Kiểu dáng đổi khoảng độ dư được coi là vừa.
+    Kiểu rộng mà món đồ chỉ rộng vừa phải thì báo "Chưa đủ rộng", không coi là chật.
   - Nhập tay hoặc **scan ảnh bảng size bằng AI**, sửa lại được trước khi so sánh.
   - Tự đổi inch → cm, nhân 2 với số đo nửa vòng, trừ 1 cm với chiều dài lót giày.
   - Hiểu cả bảng *số đo sản phẩm* lẫn bảng *số đo cơ thể phù hợp*.

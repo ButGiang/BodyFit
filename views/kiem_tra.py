@@ -7,7 +7,7 @@ from core.config import (CATEGORIES, CHART_TYPE_LABEL, DEFAULT_CLOTHES_SIZES, DE
                          GROUP_LABEL, SHOE_CATS, STYLES, ZONE_KIND, ZONE_LABEL, default_style,
                          styles_for)
 from core.color_ui import color_select
-from core.fit import df_to_chart, df_to_hw, mm_cells, personal_bounds, rows_to_wide
+from core.fit import df_to_chart, df_to_hw, looks_like_garment, mm_cells, personal_bounds, rows_to_wide
 from core.images import clean_url, img_tag, looks_like_page, make_thumb
 from core.style import card, fmt, page_header, render, step
 from core.ui import result_view
@@ -214,6 +214,10 @@ if chart and chart_type == "garment":
         elif med > 1.6:
             st.warning(f"Số đo vòng trên bảng lớn gấp {med:.1f} lần số đo cơ thể. Có thể đã bật nhầm "
                        "'nửa vòng' hoặc chọn nhầm đơn vị inch.", icon=":material/report:")
+
+if chart_type == "body" and looks_like_garment(chart, cat):
+    st.warning("Bảng này trông như số đo của áo. Hãy đổi **Bảng ghi** ở bước 2 thành "
+               f"**{CHART_TYPE_LABEL['garment']}**.", icon=":material/report:")
 
 st.write("")
 

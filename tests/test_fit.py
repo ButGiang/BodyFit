@@ -111,7 +111,7 @@ def test_skinny_flags_loose_thigh():
     jeans = {"30": {"waist": 79, "hip": 97, "thigh": 64}}
     body = {"waist": 78, "hip": 94, "thigh": 55}
     assert evaluate(body, jeans, "quan_jean", style="skinny")[0]["detail"]["thigh"]["status"] == "rong"
-    assert evaluate(body, jeans, "quan_jean", style="baggy")[0]["detail"]["thigh"]["status"] == "chat"
+    assert evaluate(body, jeans, "quan_jean", style="baggy")[0]["detail"]["thigh"]["status"] == "thieu"
 
 
 def test_df_to_hw():
@@ -1319,3 +1319,44 @@ def test_real_kaki_fits_without_reference():
     kaki = {"L": {"waist": 80, "hip": 94, "thigh": 56, "inseam": 68, "outseam": 95}}
     for off in (0, 1):
         assert result_label(evaluate(body, kaki, "quan", style="straight", offset=off)[0])[1] == "success"
+
+
+def test_looks_like_garment():
+    from core.fit import looks_like_garment
+    assert looks_like_garment({"M": {"chest": 104}}, "ao")                     # size M ngực 104: số đo áo
+    assert looks_like_garment({"m ": {"chest": 104}}, "polo")
+    assert looks_like_garment({"M": {"chest": 96, "torso": 68}}, "ao")         # có dài áo
+    # bảng cơ thể thật (kể cả cỡ Âu Mỹ) và size lạ: không nhắc
+    assert not looks_like_garment({"S": {"chest": 92}, "M": {"chest": 100}, "L": {"chest": 108}, "XL": {"chest": 118}}, "ao")
+    assert not looks_like_garment({"52": {"chest": 104}}, "ao") and not looks_like_garment({}, "ao")
+    assert not looks_like_garment({"M": {"waist": 104}}, "quan")
+
+
+# ---------- kiểu rộng nhưng món đồ chưa đủ rộng ----------
+def test_not_loose_enough_is_not_tight():
+    from core.fit import feedback_prediction, result_label, size_label
+    body = {"chest": 92}
+    one = lambda chest, style="oversize", **k: evaluate(body, {"M": {"chest": chest}}, "ao", style=style, **k)[0]
+    m = one(104)                                                               # dư 12, oversize cần 14
+    assert size_verdict(m) == "thieu" and size_label(m) == ("thieu", "Chưa đủ rộng")
+    assert result_label(m) == ("Mặc được, chưa đủ rộng so với kiểu này", "success")
+    assert m["form"]["level"] == "thieu" and "còn thiếu 2 cm" in m["form"]["reasons"][0]
+    assert feedback_prediction(m, "ao", "vua") == ("vua", "vua")               # mặc vừa là đúng dự đoán
+    assert result_label(one(97))[1] != "error"                                 # vừa như áo regular
+    assert size_verdict(one(96)) == "chat" and size_verdict(one(93)) == "chat"  # dưới mức regular mới là chật
+    assert size_verdict(one(96, "regular")) == "chat"
+    assert one(104, chart_type="body")["detail"]["chest"]["status"] == "rong"
+    scores = [one(92 + d)["score"] for d in range(20, -4, -1)]
+    steps = [b - a for a, b in zip(scores, scores[1:])]
+    assert scores == sorted(scores) and steps == sorted(steps)                 # càng nhỏ phạt càng nặng, không nhảy bậc
+    res = evaluate(body, {"M": {"chest": 104}, "L": {"chest": 108}}, "ao", style="oversize")
+    assert res[0]["size"] == "L"                                               # có size đúng dáng thì vẫn chọn size đó
+
+
+def test_not_loose_enough_pants():
+    from core.fit import result_label
+    body = {"waist": 81, "hip": 94, "thigh": 52, "inseam": 68}
+    r = evaluate(body, {"31": {"waist": 82, "hip": 100, "thigh": 58, "inseam": 68}}, "quan", style="wide")[0]
+    assert r["detail"]["thigh"]["status"] == "thieu" and result_label(r)[1] == "success"
+    tight = evaluate(body, {"31": {"waist": 78, "hip": 100, "thigh": 58, "inseam": 68}}, "quan", style="wide")[0]
+    assert size_verdict(tight) == "chat"                                       # cạp vẫn phải đúng

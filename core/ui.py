@@ -9,7 +9,7 @@ from .fit import (alterations, evaluate, label_of, ref_warnings, result_label, s
 from .style import esc, fmt, render
 
 HW_STATUS = {"vua": "Trong khoảng", "chat": "Vượt khoảng", "rong": "Dưới khoảng"}
-FORM_TONE = {"dep": "vua", "bo": "rong", "hoi": "rong", "xau": "chat", "na": "na"}     # mã màu dùng lại của độ vừa
+FORM_TONE = {"dep": "vua", "bo": "rong", "thieu": "thieu", "hoi": "rong", "xau": "chat", "na": "na"}     # mã màu dùng lại của độ vừa
 
 
 def size_status(r):
@@ -34,11 +34,14 @@ def form_box(p):
             f'<b class="s-{FORM_TONE[p["level"]]}">{FORM_LABEL[p["level"]]}</b>{body}</div>')
 
 
-def zone_bar(zone, d):
+def zone_bar(zone, d, chart_type="garment"):
     lo, hi, e, s = d["lo"], d["hi"], d["ease"], d["status"]
     est = ' <span class="bf-tag est">ước lượng</span>' if d.get("est") else ""
     est += ' <span class="bf-tag ref">mẫu chuẩn</span>' if d.get("ref") else ""
     rng_label = "Theo mẫu chuẩn" if d.get("ref") else "Độ dư hợp lý"
+    item_label = "Món đồ"
+    if chart_type == "body":          # bảng ghi số đo của người mặc, không phải của món đồ
+        rng_label, item_label = "Lệch cho phép", "Size này cho người"
     body_txt = f"≈ {fmt(d['body'])}" if d.get("est") else fmt(d["body"])
     fix_txt = ""
     if d.get("fix"):
@@ -53,7 +56,7 @@ def zone_bar(zone, d):
         <span class="bf-tag {s}">{status_word(zone, s)} · {e:+.1f} cm</span></div>
       {_track(lo, hi, e, s)}
       <div class="bf-zone-foot"><span>Cơ thể: <b>{body_txt} cm</b></span>
-        <span>Món đồ: <b>{fmt(d['garment'])} cm</b></span>
+        <span>{item_label}: <b>{fmt(d['garment'])} cm</b></span>
         <span>{rng_label}: {lo:+.1f} → {hi:+.1f} cm</span>{fix_txt}</div></div>"""
 
 
@@ -139,7 +142,7 @@ def result_view(body, chart, category, chart_type, stretch, offset=0.0, key="rv"
         render(f'<div class="bf-note warn"><b>Mẫu chuẩn lệch nhiều so với mức chung</b><br>{esc(txt)}. '
                'Nếu bạn vẫn mặc món mẫu thấy vừa, có thể số đo cơ thể ở vùng này chưa chính xác. Nên đo lại.</div>')
 
-    bars = "".join(zone_bar(z, d) for z, d in best["detail"].items())
+    bars = "".join(zone_bar(z, d, chart_type) for z, d in best["detail"].items())
     bars += "".join(hw_bar(m, d) for m, d in best["hw"].items())
     render(f'<div class="bf-group">Chi tiết size {esc(best["size"])}</div>' + bars)
 

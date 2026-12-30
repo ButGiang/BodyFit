@@ -3,9 +3,9 @@ import math
 
 from . import form
 from .body import estimate_missing
-from .config import (BODY_TOL, CATEGORIES, EST_WEIGHT, GOOD_SCORE, HW_LABEL, HW_MAX, HW_MIN, HW_RULE, KEY_ZONE,
-                     LENGTH_ZONES, OK_SCORE, PREF_SHIFT, RESULT_LABEL, SHOE_CATS, SHOE_OFFSET_SCALE,
-                     SHOE_PENALTY, STRETCH_RELAX, STRETCH_SKIP, STYLES, ZONE_KIND, ZONE_LABEL,
+from .config import (BODY_CHEST_MAX, BODY_TOL, CATEGORIES, EST_WEIGHT, GOOD_SCORE, HW_LABEL, HW_MAX, HW_MIN,
+                     HW_RULE, KEY_ZONE, LENGTH_ZONES, LOOSE_COST, LOOSE_STYLES, OK_SCORE, PREF_SHIFT, RESULT_LABEL,
+                     SHOE_CATS, SHOE_OFFSET_SCALE, SHOE_PENALTY, STRETCH_RELAX, STRETCH_SKIP, STYLES, TOP_CATS, ZONE_KIND, ZONE_LABEL,
                      default_style, pref_applies, ALTER, ALTER_COST, alter_rule, waist_extra)
 
 REF_TOL = {"circ": 2.0, "len": 1.5}     # mẫu chuẩn: chấp nhận lệch ± so với món đang mặc vừa
@@ -214,6 +214,11 @@ def evaluate(body, chart, category, pref="vua", stretch=False, chart_type="garme
             garment = zones[z] + zone_offset(category, z, offset)
             ease = round(garment - body[z], 3)          # bỏ sai số dấu phẩy động ở sát mép khoảng
             p = zone_penalty(ease, lo, hi) * unit
+            comfy = lo                                  # dưới mức này mới thật sự chật
+            if style in LOOSE_STYLES and chart_type == "garment":
+                comfy = min(lo, bounds(category, z, pref, stretch)[0])
+            if ease < lo and comfy < lo:
+                p = LOOSE_COST * (lo - max(ease, comfy)) + zone_penalty(ease, comfy, hi)
             fix = None
             rule = alter_rule(category, style or default_style(category), z) if alter else None
             if rule and chart_type == "garment" and ease > hi:
@@ -227,7 +232,7 @@ def evaluate(body, chart, category, pref="vua", stretch=False, chart_type="garme
             score += p * w
             # độ lệch khỏi giữa khoảng vừa: dùng để chọn giữa các size cùng "vừa"
             dev += w * abs(ease - mid) / ((hi - lo0) or 1)
-            status = "sua" if fix else ("vua" if p == 0 else ("chat" if ease < lo else "rong"))
+            status = "sua" if fix else ("vua" if p == 0 else ("chat" if ease < comfy else "thieu" if ease < lo else "rong"))
             detail[z] = {"body": body[z], "garment": round(garment, 1),
                          "ease": round(ease, 1), "lo": lo, "hi": hi, "est": z in estimated,
                          "ref": bool(personal and chart_type != "body" and z in personal["bounds"]),
@@ -269,7 +274,8 @@ def evaluate(body, chart, category, pref="vua", stretch=False, chart_type="garme
 
 
 def size_verdict(r):
-    """Đánh giá tổng của một size: 'vua' | 'chat' | 'rong' | 'na' (không có dữ liệu)."""
+    """Đánh giá tổng của một size: 'vua' | 'sua' | 'chat' | 'rong' | 'thieu' (mặc được nhưng chưa đủ rộng so với
+    kiểu dáng) | 'na' (không có dữ liệu)."""
     if not r or r["n"] == 0:
         return "na"
     sts = [d["status"] for d in r["detail"].values()] + [d["status"] for d in r["hw"].values()]
@@ -277,7 +283,7 @@ def size_verdict(r):
         return "vua"
     if all(s in ("vua", "sua") for s in sts):
         return "sua"
-    return "chat" if "chat" in sts else "rong"
+    return next(s for s in ("chat", "rong", "thieu") if s in sts)
 
 
 def circ_verdict(r, category):
@@ -305,6 +311,7 @@ def feedback_prediction(r, category, result):
     if v == "na":
         return None, None
     circ = circ_verdict(r, category)
+    v, circ = ("vua" if x == "thieu" else x for x in (v, circ))       # chưa đủ rộng so với kiểu vẫn là mặc vừa
     if circ in ("chat", "rong") and _circ_part(r, category)["score"] <= GOOD_SCORE:
         circ = result if result in ("vua", circ) else "vua"
     return v, circ
@@ -336,7 +343,7 @@ def overall_label(score):
 def status_word(zone, status):
     """Chữ cho trạng thái của một vùng: số đo dài thì nói ngắn / dài thay vì chật / rộng."""
     if zone in LENGTH_ZONES or zone == "foot_len":
-        return {"chat": "Ngắn", "rong": "Dài"}.get(status, RESULT_LABEL[status])
+        return {"chat": "Ngắn", "rong": "Dài", "thieu": "Chưa đủ dài"}.get(status, RESULT_LABEL[status])
     return RESULT_LABEL[status]
 
 
@@ -361,6 +368,8 @@ def size_label(r):
     if v == "sua":
         return v, "Vừa nếu sửa"
     word = _misfits(r)[0][1]
+    if v == "thieu":
+        return v, word
     return ("rong", f"Hơi {word.lower()}") if r["score"] <= GOOD_SCORE else (v, word)
 
 
@@ -376,6 +385,9 @@ def result_label(r):
         return ("Sửa xong vẫn luộm thuộm" if v == "sua" else "Mặc được nhưng form luộm thuộm"), "warning"
     if kind == "success" and level == "hoi":
         return ("Vừa nếu sửa, form hơi thùng" if v == "sua" else "Mặc được, form hơi thùng"), kind
+    if v == "thieu":
+        return (f"Mặc được, {_misfits(r)[0][1].lower()} so với kiểu này",
+                "success" if kind == "success" else "warning")
     if kind == "success" and v in ("chat", "rong"):
         zone, word = _misfits(r)[0]
         if zone in HW_LABEL:
@@ -400,6 +412,15 @@ def _num(v):
 def _size(row):
     s = str(row.get("size") or "").strip()
     return "" if s.lower() in ("", "nan", "none") else s
+
+
+def looks_like_garment(chart, category):
+    """Bảng đánh dấu "số đo cơ thể" nhưng trông như số đo của chính cái áo: có dài áo, hoặc ngực quá lớn so với
+    tên size (size M ngực 104 là số của áo, không phải của người mặc size M)."""
+    if category not in TOP_CATS:
+        return False
+    return any("torso" in row or row.get("chest", 0) > BODY_CHEST_MAX.get(size.strip().upper(), 999)
+               for size, row in chart.items())
 
 
 MM_LIMIT = {"foot_len": 60, "foot_width": 25}   # bàn chân: số lớn hơn mức này gần như chắc là nhập theo mm

@@ -117,6 +117,8 @@ CATEGORIES = {
     "giay": {"label": "Giày", "group": "shoe", "ease": {"foot_len": (0.5, 1.5, 3), "foot_width": (0, 1, 1)}},
     "dep": {"label": "Dép / sandal", "group": "shoe", "ease": {"foot_len": (0.3, 2.0, 3)}},
 }
+# Vòng ngực cơ thể lớn nhất hợp lý của từng size chữ: bảng "số đo cơ thể" ghi lớn hơn thì nhiều khả năng là số đo áo
+BODY_CHEST_MAX = {"XS": 92, "S": 96, "M": 100, "L": 110}
 GROUP_LABEL = {"top": "Áo", "bottom": "Quần", "shoe": "Giày dép"}
 TOP_CATS = {k for k, v in CATEGORIES.items() if v["group"] == "top"}
 PANTS_CATS = {k for k, v in CATEGORIES.items() if v["group"] == "bottom"}
@@ -219,8 +221,9 @@ PLAUSIBLE = {
 }
 FINE_STEP = {"foot_len", "foot_width"}          # nhập bước 0,1 cm
 
-RESULT_LABEL = {"chat": "Chật", "vua": "Vừa", "rong": "Rộng", "sua": "Cần sửa"}
-STATUS_ICON = {"chat": "🔴", "vua": "✅", "rong": "🟡", "sua": "✂️"}
+RESULT_LABEL = {"chat": "Chật", "vua": "Vừa", "rong": "Rộng", "sua": "Cần sửa",
+                "thieu": "Chưa đủ rộng"}
+STATUS_ICON = {"chat": "🔴", "vua": "✅", "rong": "🟡", "sua": "✂️", "thieu": "🔵"}
 
 # ---------- Chấp nhận sửa đồ ----------
 # Sửa đồ chỉ làm NGẮN lại hoặc BÓP NHỎ lại, và phải giữ được dáng / chi tiết thiết kế của món đồ.
@@ -338,7 +341,7 @@ FORM_BY_CATEGORY = {          # loại đồ vốn rộng hơn quần dài thư�
 FORM_SHORT = {"styles": {"wide", "baggy", "oversize"}, "height": 168, "per_cm": 0.015, "max": 0.20}
 # Điểm trừ form khi xếp hạng = FORM_COST × mức². Chỉ dùng để chọn giữa các size mặc được (điểm lệch ≤ GOOD_SCORE)
 FORM_COST = 2.0
-FORM_LABEL = {"dep": "Đẹp", "bo": "Hơi bó", "hoi": "Hơi thùng", "xau": "Luộm thuộm", "na": "Chưa đủ số đo"}
+FORM_LABEL = {"dep": "Đẹp", "bo": "Hơi bó", "thieu": "Chưa đủ rộng", "hoi": "Hơi thùng", "xau": "Luộm thuộm", "na": "Chưa đủ số đo"}
 
 
 def form_rule(category, style):
@@ -349,6 +352,12 @@ def form_rule(category, style):
         return None
     return FORM_BY_CATEGORY.get(category, {}).get(style) or FORM.get(style)
 
+
+# ---------- Kiểu rộng nhưng món đồ chưa đủ rộng ----------
+# Áo oversize dư 12 cm vẫn mặc thoải mái, chỉ là chưa ra dáng oversize → không phải "chật". Từ mức tối thiểu của
+# dáng regular trở lên chỉ trừ LOOSE_COST điểm mỗi cm thiếu; dưới mức đó mới là chật và phạt gấp đôi như thường.
+LOOSE_STYLES = {"relaxed", "boxy", "oversize", "wide", "baggy"}
+LOOSE_COST = 0.25
 
 # ---------- Nhãn kết quả ----------
 GOOD_SCORE, OK_SCORE = 3, 10      # điểm lệch ≤ 3: khá vừa; ≤ 10: tạm được

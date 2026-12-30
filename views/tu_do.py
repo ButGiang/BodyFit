@@ -7,7 +7,7 @@ from core.config import (CATEGORIES, CHART_TYPE_LABEL, RESULT_LABEL, SHOE_CATS, 
                          default_style, styles_for)
 from core.color_ui import color_chip, color_select, set_color, swatch
 from core.colors import dominant_colors, info
-from core.fit import (altered_zones, df_to_chart, df_to_hw, evaluate, feedback_prediction, hw_to_rows, mm_cells, own_reference,
+from core.fit import (altered_zones, df_to_chart, df_to_hw, evaluate, feedback_prediction, hw_to_rows, looks_like_garment, mm_cells, own_reference,
                       personal_bounds, ref_drift, size_order)
 from core.images import clean_url, data_uri, img_tag, item_src, looks_like_page, make_thumb, thumb_bytes
 from core.style import card, card_title, empty_state, esc, fmt, icon, page_header, render
@@ -95,6 +95,14 @@ with card("detail"):
                    + ", ".join(f"size {s}: {v:g}" for s, _, v in bad_mm)
                    + "). Mở **Sửa thông tin & bảng size** rồi bấm Lưu, app sẽ tự đổi sang cm.",
                    icon=":material/straighten:")
+    if it["chart_type"] == "body" and looks_like_garment(chart, it["category"]):
+        st.warning(f"Món này lưu là **{CHART_TYPE_LABEL['body']}**, nhưng số trông như số đo của áo.",
+                   icon=":material/report:")
+        if st.button(f"Đổi sang {CHART_TYPE_LABEL['garment'].lower()}", key=f"togarment_{sel}"):
+            state.update_item(sel, it["brand"], it["name"], it["url"], it["stretch"], "garment", chart,
+                              hw=hw, style=it.get("style"))
+            ss[f"ev_{sel}"] = ss.get(f"ev_{sel}", 0) + 1
+            st.rerun()
     ev = ss.setdefault(f"ev_{sel}", 0)
     with st.expander("Sửa thông tin & bảng size", icon=":material/edit:", expanded=bool(bad_mm)):
         with st.form(f"edit_{sel}_{ev}"):

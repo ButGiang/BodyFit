@@ -44,7 +44,7 @@ def _reason(zone, ease, body, ok, short, name):
 def judge(detail, body, category, style=None, pref="vua", personal=None):
     """
     detail: chi tiết từng vùng của một size (fit.evaluate). Vùng có "fix" được chấm theo số đo SAU khi sửa.
-    Trả về {"level": dep | bo | hoi | xau | na, "points": điểm trừ khi xếp hạng, "reasons": [câu giải thích]};
+    Trả về {"level": dep | bo | thieu | hoi | xau | na, "points": điểm trừ khi xếp hạng, "reasons": [câu giải thích]};
     None nếu loại đồ không chấm (giày dép).
     """
     style = style or default_style(category)
@@ -70,12 +70,12 @@ def judge(detail, body, category, style=None, pref="vua", personal=None):
         return max((v.get(z, 0) for z in width), default=0) + v.get(length, 0)
 
     amount = total(False)
-    tight = [z for z in width if detail[z]["status"] == "chat"]
+    tight = [z for z in width if detail[z]["status"] in ("chat", "thieu")]
     if amount > 0:
         # số đo ước lượng chỉ đủ để nhắc "hơi thùng", không đủ để chê "luộm thuộm"
         level = "xau" if total(True) >= 1 else "hoi"
     elif tight:
-        level = "bo"
+        level = "bo" if any(detail[z]["status"] == "chat" for z in tight) else "thieu"
         reasons = [f"{ZONE_LABEL[z]} còn thiếu {_cm(detail[z]['lo'] - detail[z]['ease'])} cm so với kiểu {name}"
                    for z in tight]
     elif not any(ZONE_KIND[z] == "circ" for z in width):
