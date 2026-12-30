@@ -1,15 +1,15 @@
 """Logic chấm độ vừa. Hàm thuần, không phụ thuộc Streamlit → test được bằng pytest."""
 import math
 
-from . import phom
+from . import form
 from .body import estimate_missing
 from .config import (BODY_TOL, CATEGORIES, EST_WEIGHT, GOOD_SCORE, HW_LABEL, HW_MAX, HW_MIN, HW_RULE, KEY_ZONE,
                      LENGTH_ZONES, OK_SCORE, PREF_SHIFT, RESULT_LABEL, SHOE_CATS, SHOE_OFFSET_SCALE,
                      SHOE_PENALTY, STRETCH_RELAX, STRETCH_SKIP, STYLES, ZONE_KIND, ZONE_LABEL,
-                     default_style, pref_applies, ALTER, ALTER_COST, alter_rule)
+                     default_style, pref_applies, ALTER, ALTER_COST, alter_rule, waist_extra)
 
 REF_TOL = {"circ": 2.0, "len": 1.5}     # mẫu chuẩn: chấp nhận lệch ± so với món đang mặc vừa
-REF_WARN = {"circ": 4.0, "len": 3.0}    # lệch quá mức này so với mức chung → nhắc kiểm tra số đo
+REF_WARN = {"circ": 5.0, "len": 3.0}    # lệch quá mức này so với mức chung → nhắc kiểm tra số đo
 
 
 def style_ease(category, zone, style):
@@ -28,10 +28,12 @@ def style_ease(category, zone, style):
 
 def ref_body(ref, body, estimated=()):
     """Số đo cơ thể lúc món mẫu được xác nhận là vừa (không phải số đo hiện tại: tăng cân thì món mẫu cũng chật).
+    Chỉ áp cho số đo vòng: vai, tay, chân… của người lớn không tự đổi, số mới tức là đo lại cho đúng → dùng số mới.
     Vùng lúc đó chưa đo: đang ước lượng thì ước lượng lại theo số lúc đó, đã đo sau này thì dùng số đo sau này."""
     snap = {z: v for z, v in (ref.get("body") or {}).items() if z != "weight"}
     then = estimate_missing(snap, (ref.get("body") or {}).get("weight"))[0]
-    return {z: snap.get(z) or (then.get(z) if z in estimated else None) or v for z, v in body.items()}
+    return {z: (snap.get(z) or (then.get(z) if z in estimated else None) or v) if ZONE_KIND[z] == "circ" else v
+            for z, v in body.items()}
 
 
 def ref_drift(ref, body):
@@ -64,7 +66,7 @@ def personal_bounds(refs, body, category, style=None, exclude_id=None, adjust=Tr
         tol = REF_TOL[ZONE_KIND[z]]
         out[z] = (round(min(eases) - tol, 1), round(max(eases) + tol, 1))
         stretch[z] = any(r.get("stretch") for r in have)
-    return {"bounds": out, "refs": use, "stretch": stretch}
+    return {"bounds": out, "refs": use, "stretch": stretch, "extra": waist_extra(category, body)}
 
 
 def own_reference(refs, item_id, body, chart, estimated=()):
@@ -100,15 +102,15 @@ def ref_warnings(personal, category, style=None):
     """Vùng có khoảng mẫu chuẩn lệch xa mức chung → [(vùng, chênh cm)] (thường do số đo cơ thể sai)."""
     out = []
     for z, (lo, hi) in (personal or {}).get("bounds", {}).items():
-        glo, ghi, _ = bounds(category, z, "vua", False, "garment", style)
+        glo, ghi, _ = bounds(category, z, "vua", False, "garment", style, extra=personal.get("extra", 0))
         diff = (lo + hi) / 2 - (glo + ghi) / 2
         if abs(diff) > REF_WARN[ZONE_KIND[z]]:
             out.append((z, round(diff, 1)))
     return out
 
 
-def bounds(category, zone, pref="vua", stretch=False, chart_type="garment", style=None, personal=None):
-    """Khoảng độ dư chấp nhận (lo, hi) và trọng số của một vùng."""
+def bounds(category, zone, pref="vua", stretch=False, chart_type="garment", style=None, personal=None, extra=0.0):
+    """Khoảng độ dư chấp nhận (lo, hi) và trọng số của một vùng. extra: phần nới mức tối đa ở eo áo (waist_extra)."""
     lo, hi, w = CATEGORIES[category]["ease"][zone]
     kind = ZONE_KIND[zone]
     shift = PREF_SHIFT.get(pref, 0) if pref_applies(category, zone) else 0
@@ -117,8 +119,9 @@ def bounds(category, zone, pref="vua", stretch=False, chart_type="garment", styl
         shift *= 0.5
     elif personal and zone in personal["bounds"]:
         lo, hi = personal["bounds"][zone]
-    elif style_ease(category, zone, style):
-        lo, hi = style_ease(category, zone, style)
+    else:
+        lo, hi = style_ease(category, zone, style) or (lo, hi)
+        hi += extra if zone == "waist" else 0
     lo, hi = lo + shift, hi + shift
     ref_stretch = bool(personal and chart_type != "body" and personal["stretch"].get(zone))
     if stretch and kind == "circ" and zone not in STRETCH_SKIP and not ref_stretch:
@@ -180,19 +183,22 @@ def evaluate(body, chart, category, pref="vua", stretch=False, chart_type="garme
     """
     body  = {'chest': 92, ...}                 (có thể gồm số đo ước lượng)
     chart = {'M': {'chest': 100, ...}, ...}    số đo theo vùng (cm)
-    hw    = {'M': {'height': (165, 172), 'weight': (58, 65)}, ...}
+    hw    = {'M': {'height': (165, 172), 'weight': (58, 65)}, ...}; chỉ dùng cho size mà số đo không đủ để
+            đánh giá, tức thiếu số đo thật ở vùng quyết định (KEY_ZONE: ngực / eo / dài chân).
     offset: hiệu chỉnh theo hãng (cm cộng vào số đo món đồ), lấy từ phản hồi.
     estimated: các vùng là số ước lượng → nửa trọng số.
     shape: dáng người (body_shape) → tăng trọng số vùng quan trọng.
     alter: chấp nhận sửa đồ (lên gấu, bóp eo…) → vùng dài / rộng hơn mức vừa trong giới hạn sửa được
            không bị phạt nặng, ghi số cm cần sửa (chỉ với bảng số đo sản phẩm).
     Trả về danh sách size đã xếp hạng; phần tử đầu có n > 0 là size nên chọn.
-    score chỉ nói về độ vừa; phom (quần, xem core/phom.py) là đánh giá riêng, chỉ góp vào thứ tự xếp hạng.
+    score chỉ nói về độ vừa; form (xem core/form.py) là đánh giá riêng, chỉ góp vào thứ tự xếp hạng.
     """
     hw = close_ranges(hw or {})
     unit = SHOE_PENALTY if category in SHOE_CATS else 1
     mult = (shape or {}).get("mult", {})
+    extra = waist_extra(category, body)
     me = {"height": body.get("height"), "weight": weight}
+    key = KEY_ZONE[CATEGORIES[category]["group"]]
     results = []
     for size in size_order(chart, hw):
         zones = chart.get(size, {})
@@ -200,10 +206,10 @@ def evaluate(body, chart, category, pref="vua", stretch=False, chart_type="garme
         for z in CATEGORIES[category]["ease"]:
             if z not in zones or not body.get(z):
                 continue
-            lo, hi, w = bounds(category, z, pref, stretch, chart_type, style, personal)
+            lo, hi, w = bounds(category, z, pref, stretch, chart_type, style, personal, extra)
             w *= mult.get(z, 1.0) * (EST_WEIGHT if z in estimated else 1.0)
             # điểm giữa lấy theo vải thường: vải co giãn chỉ cho phép chật hơn, không có nghĩa là nên mặc chật hơn
-            lo0 = bounds(category, z, pref, False, chart_type, style, personal)[0]
+            lo0 = bounds(category, z, pref, False, chart_type, style, personal, extra)[0]
             mid = (lo0 + hi) / 2
             garment = zones[z] + zone_offset(category, z, offset)
             ease = round(garment - body[z], 3)          # bỏ sai số dấu phẩy động ở sát mép khoảng
@@ -228,7 +234,8 @@ def evaluate(body, chart, category, pref="vua", stretch=False, chart_type="garme
                          "status": status, "penalty": round(p * w, 2), "fix": fix,
                          "fix_note": rule[2] if (fix and rule) else None,
                          "fix_max": rule[1] if rule else None}
-        for m, (lo, hi) in hw.get(size, {}).items():
+        measured = key in detail and key not in estimated
+        for m, (lo, hi) in ({} if measured else hw.get(size, {})).items():
             v = me.get(m)
             if not v:
                 continue
@@ -240,20 +247,23 @@ def evaluate(body, chart, category, pref="vua", stretch=False, chart_type="garme
             hwd[m] = {"body": v, "lo": lo, "hi": hi, "status": status, "penalty": round(p * w, 2)}
         results.append({"size": size, "score": round(score, 2), "dev": round(dev, 3),
                         "n": len(detail) + len(hwd), "detail": detail, "hw": hwd,
-                        "no_key": KEY_ZONE[CATEGORIES[category]["group"]] not in detail and "weight" not in hwd
+                        "measured": measured,
+                        "no_key": key not in detail and "weight" not in hwd
                                   and not (personal or {}).get("own"),
-                        "phom": (phom.judge(detail, body, category, style, pref, personal)
+                        "form": (form.judge(detail, body, category, style, pref, personal)
                                  if chart_type == "garment" and detail else None)})
-    # Size thiếu số đo (ít tiêu chí hơn size đầy đủ nhất) xếp sau, để ô trống không bị coi là "vừa"
-    max_n = max((r["n"] for r in results), default=0)
+    # Size thiếu số đo (ít tiêu chí hơn size đầy đủ nhất) xếp sau, để ô trống không bị coi là "vừa".
+    # Đã có size chấm được bằng số đo thì size chỉ có chiều cao / cân nặng cũng xếp sau.
+    top = [r for r in results if r["measured"]] or results
+    max_n = max((r["n"] for r in top), default=0)
     for r in results:
-        r["partial"] = 0 < r["n"] < max_n
+        r["partial"] = 0 < r["n"] and (r["n"] < max_n or r["measured"] != top[0]["measured"])
 
     def rank(r):
-        """Độ vừa trước. Phom chỉ góp điểm giữa các size mặc được, nên không bao giờ kéo sang size chật hẳn."""
+        """Độ vừa trước. Form chỉ góp điểm giữa các size mặc được, nên không bao giờ kéo sang size chật hẳn."""
         if r["score"] > GOOD_SCORE:
             return True, r["score"]
-        return False, round(r["score"] + (r["phom"] or {}).get("points", 0), 2)
+        return False, round(r["score"] + (r["form"] or {}).get("points", 0), 2)
 
     return sorted(results, key=lambda r: (r["n"] == 0, r["no_key"], r["partial"], *rank(r), r["dev"], -r["n"]))
 
@@ -355,9 +365,9 @@ def size_label(r):
 
 
 def result_label(r):
-    """Nhãn chính cho size nên chọn → (chữ, success | warning | error), gộp độ vừa, thiếu số đo và phom."""
+    """Nhãn chính cho size nên chọn → (chữ, success | warning | error), gộp độ vừa, thiếu số đo và form."""
     label, kind = overall_label(r["score"])
-    v, level = size_verdict(r), (r.get("phom") or {}).get("level")
+    v, level = size_verdict(r), (r.get("form") or {}).get("level")
     if r["no_key"] and kind != "error":
         return "Chưa đủ dữ liệu để kết luận", "warning"
     if v == "sua":            # còn vùng chật / quá rộng thì sửa cũng không vừa → giữ nhãn theo điểm

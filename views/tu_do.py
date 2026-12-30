@@ -199,6 +199,13 @@ with card("detail"):
                 "altered": "Đã bóp / nới",
                 "note": "Ghi chú"})
                 .drop(columns="id"), hide_index=True)
+            with st.expander("Xoá phản hồi", icon=":material/delete:"):
+                labels = {int(r.id): f"{r.created_at} · size {r.size} · {RESULT_LABEL[r.result].lower()}"
+                                     + (f" · {r.note}" if isinstance(r.note, str) and r.note else "") for r in fb.itertuples()}
+                fid = st.selectbox("Phản hồi", list(labels), format_func=labels.get, key=f"fbdel_{sel}")
+                if st.button("Xoá phản hồi", key=f"fbdelbtn_{sel}"):
+                    state.delete_feedback(fid)
+                    st.rerun()
 
 
         # ---------- Mẫu chuẩn ----------

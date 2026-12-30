@@ -74,37 +74,37 @@ GROUPS = list(dict.fromkeys(z[2] for z in ZONES))
 CATEGORIES = {
     # ----- Áo -----
     "ao": {"label": "Áo thun", "group": "top", "sleeve": "short", "layer": 0, "ease": {
-        "chest": (6, 12, 3), "shoulder": (-1, 2, 2), "waist": (4, 16, 1),
-        "bicep": (2, 8, 1), "torso": (0, 8, 1)}},
+        "chest": (5, 10, 3), "shoulder": (-1, 2, 2), "waist": (4, 13, 1),
+        "bicep": (2, 6, 1), "torso": (0, 8, 1)}},
     "polo": {"label": "Áo polo", "group": "top", "sleeve": "short", "collar": True, "layer": 0, "ease": {
-        "chest": (6, 12, 3), "shoulder": (-1, 2, 2), "waist": (4, 16, 1),
-        "bicep": (2, 7, 1), "torso": (0, 8, 1)}},
+        "chest": (5, 10, 3), "shoulder": (-1, 2, 2), "waist": (4, 13, 1),
+        "bicep": (2, 6, 1), "torso": (0, 8, 1)}},
     "so_mi": {"label": "Sơ mi", "group": "top", "sleeve": "long", "collar": True, "layer": 0, "ease": {
-        "neck": (1, 2.5, 2), "chest": (8, 14, 3), "shoulder": (-1, 1.5, 2),
-        "sleeve": (-0.5, 1.5, 2), "waist": (6, 18, 1), "bicep": (3, 9, 1), "torso": (6, 14, 1)}},
+        "neck": (1, 2.5, 2), "chest": (6, 11, 3), "shoulder": (-1, 1.5, 2),
+        "sleeve": (-0.5, 1.5, 2), "waist": (5, 15, 1), "bicep": (3, 8, 1), "torso": (6, 14, 1)}},
     "ao_ba_lo": {"label": "Áo ba lỗ", "group": "top", "sleeve": "none", "layer": 0, "ease": {
-        "chest": (2, 10, 3), "waist": (2, 14, 1), "torso": (0, 8, 1)}},
+        "chest": (3, 8, 3), "waist": (3, 12, 1), "torso": (0, 8, 1)}},
     "ao_len": {"label": "Áo len / nỉ", "group": "top", "sleeve": "long", "layer": 1, "ease": {
-        "chest": (6, 14, 3), "shoulder": (-1, 3, 2), "sleeve": (-1, 2, 2), "waist": (4, 16, 1),
-        "bicep": (3, 10, 1), "torso": (0, 6, 1)}},
+        "chest": (6, 11, 3), "shoulder": (-1, 3, 2), "sleeve": (-1, 2, 2), "waist": (5, 14, 1),
+        "bicep": (3, 8, 1), "torso": (0, 6, 1)}},
     "hoodie": {"label": "Hoodie", "group": "top", "sleeve": "long", "layer": 4, "ease": {
-        "chest": (10, 20, 3), "shoulder": (0, 5, 2), "sleeve": (0, 4, 2), "waist": (8, 22, 1),
-        "bicep": (5, 14, 1), "torso": (2, 10, 1)}},
-    "ao_khoac": {"label": "Áo khoác", "group": "top", "sleeve": "long", "layer": 8, "ease": {
-        "chest": (10, 20, 3), "shoulder": (0, 3, 2), "sleeve": (0, 3, 2), "waist": (8, 22, 1),
-        "bicep": (5, 14, 1)}},
+        "chest": (9, 15, 3), "shoulder": (0, 3, 2), "sleeve": (0, 4, 2), "waist": (8, 18, 1),
+        "bicep": (6, 11, 1), "torso": (2, 10, 1)}},
+    "ao_khoac": {"label": "Áo khoác", "group": "top", "sleeve": "long", "layer": 6, "ease": {
+        "chest": (10, 16, 3), "shoulder": (0, 3, 2), "sleeve": (0, 3, 2), "waist": (9, 19, 1),
+        "bicep": (7, 12, 1)}},
     "blazer": {"label": "Blazer / vest", "group": "top", "sleeve": "long", "collar": True, "layer": 3, "ease": {
-        "chest": (8, 14, 3), "shoulder": (0, 2, 3), "sleeve": (-1, 1.5, 2), "waist": (6, 14, 2),
-        "bicep": (4, 10, 1), "torso": (8, 16, 1)}},
+        "chest": (7, 12, 3), "shoulder": (0, 2, 3), "sleeve": (-1, 1.5, 2), "waist": (6, 14, 2),
+        "bicep": (4, 9, 1), "torso": (8, 16, 1)}},
     # ----- Quần -----
     "quan_jean": {"label": "Quần jean", "group": "bottom", "length": "full", "ease": {
-        "waist": (0, 2.5, 3), "hip": (2, 7, 2), "thigh": (3, 8, 1),
+        "waist": (-1, 2.5, 3), "hip": (1, 8, 2), "thigh": (3, 8, 1),
         "inseam": (-2, 2, 1), "outseam": (-3, 2, 1)}},
     "quan": {"label": "Quần kaki / chino", "group": "bottom", "length": "full", "ease": {
-        "waist": (0, 3, 3), "hip": (2, 7, 2), "thigh": (3, 8, 1),
+        "waist": (-1, 3, 3), "hip": (1, 8, 2), "thigh": (3, 8, 1),
         "inseam": (-2, 2, 1), "outseam": (-3, 2, 1)}},
     "quan_au": {"label": "Quần âu", "group": "bottom", "length": "full", "ease": {
-        "waist": (0, 3, 3), "hip": (3, 7, 2), "thigh": (3, 8, 1),
+        "waist": (0, 3, 3), "hip": (2, 8, 2), "thigh": (3, 8, 1),
         "inseam": (-1, 1.5, 1), "outseam": (-2, 1.5, 1)}},
     "jogger": {"label": "Quần jogger / thể thao", "group": "bottom", "length": "full",
                "default_style": "jogger", "styles": ["jogger", "slim", "tapered", "regular", "wide"],
@@ -128,30 +128,30 @@ SHOE_CATS = {k for k, v in CATEGORIES.items() if v["group"] == "shoe"}
 STYLES = {
     "top": {
         "muscle": {"label": "Muscle fit (ôm cơ)", "desc": "Ôm sát ngực, vai và bắp tay để tôn cơ. Hợp dáng thể thao.",
-                   "ease": {"chest": (2, 6), "shoulder": (-1, 1), "waist": (0, 8), "bicep": (0, 3),
+                   "ease": {"chest": (2, 5), "shoulder": (-1, 1), "waist": (0, 6), "bicep": (0, 3),
                             "torso": (-2, 4), "sleeve": (-2, 1)}},
         "slim": {"label": "Slim fit (ôm)", "desc": "Ôm theo thân, gọn eo. Hợp người gầy hoặc dáng thể thao.",
-                 "ease": {"chest": (4, 9), "shoulder": (-1, 1.5), "waist": (2, 10), "bicep": (1, 5), "torso": (0, 6)}},
+                 "ease": {"chest": (3, 7), "shoulder": (-1, 1.5), "waist": (2, 9), "bicep": (1, 4)}},
         "regular": {"label": "Regular fit (vừa)", "desc": "Dáng tiêu chuẩn, thoải mái vừa phải, hợp đa số dáng người.",
                     "ease": {}},
         "relaxed": {"label": "Relaxed fit (thoải mái)", "desc": "Rộng hơn regular ở thân và tay, hợp người đầy bụng.",
-                    "ease": {"chest": (12, 18), "shoulder": (1, 4), "waist": (12, 24), "bicep": (5, 11),
+                    "ease": {"chest": (9, 14), "shoulder": (1, 4), "waist": (9, 18), "bicep": (4, 9),
                              "torso": (2, 10), "sleeve": (0, 3)}},
         "oversize": {"label": "Oversize (rộng, trễ vai)", "desc": "Thân rộng, vai trễ 4–8 cm, dài hơn. Phong cách đường phố.",
-                     "ease": {"chest": (18, 32), "shoulder": (4, 10), "waist": (18, 36), "bicep": (8, 16),
-                              "torso": (4, 14), "sleeve": (-4, 6)}},
+                     "ease": {"chest": (14, 22), "shoulder": (4, 9), "waist": (15, 27), "bicep": (7, 13),
+                              "torso": (4, 12), "sleeve": (-4, 6)}},
         "boxy": {"label": "Boxy (rộng, ngắn)", "desc": "Thân vuông, rộng và ngắn, gấu áo ngang hông.",
-                 "ease": {"chest": (14, 24), "shoulder": (2, 6), "waist": (16, 30), "bicep": (6, 12), "torso": (-8, 2)}},
+                 "ease": {"chest": (11, 18), "shoulder": (2, 6), "waist": (12, 22), "bicep": (5, 11), "torso": (-8, 2)}},
     },
     "bottom": {
         "skinny": {"label": "Ống bó (skinny)", "desc": "Ôm sát từ đùi xuống cổ chân. Thường cần vải co giãn.",
                    "ease": {"waist": (0, 2), "hip": (0, 3), "thigh": (0, 3)}},
         "slim": {"label": "Ống ôm (slim)", "desc": "Ôm nhẹ đùi và bắp chân, gấu nhỏ, gọn gàng.",
-                 "ease": {"hip": (1, 4), "thigh": (1, 4)}},
+                 "ease": {"hip": (0, 5), "thigh": (1, 4)}},
         "tapered": {"label": "Ống côn (tapered)", "desc": "Thoải mái ở đùi, nhỏ dần về gấu. Hợp người đùi to.",
-                    "ease": {"hip": (1, 5), "thigh": (2, 6)}},
+                    "ease": {"hip": (0, 6), "thigh": (2, 6)}},
         "straight": {"label": "Ống đứng (straight)", "desc": "Rộng đều từ gối xuống gấu, dáng cổ điển.",
-                     "ease": {"hip": (1, 6), "thigh": (3, 7)}},
+                     "ease": {"hip": (0, 7), "thigh": (3, 7)}},
         "regular": {"label": "Regular (vừa)", "desc": "Dáng tiêu chuẩn, hơi rộng hơn ống đứng.",
                     "ease": {}},
         "bootcut": {"label": "Ống loe nhẹ (bootcut)", "desc": "Ôm đùi, loe nhẹ từ gối để vừa cổ giày boot.",
@@ -293,38 +293,61 @@ def alter_rule(category, style, zone):
     note = rule[1] or cat_rule[1]
     return ALTER_ACTION[zone], cm, note
 
-# ---------- Phom dáng quần (mặc lên có đẹp không) ----------
-# Khác với độ vừa: mông / đùi tính độ dư theo % số đo cơ thể, "len" là số cm ống dài hơn chân.
+# Áo thường cắt thân thẳng: vừa ngực thì eo tự dư thêm bằng độ chênh ngực − eo của bạn. Các khoảng eo áo ở trên
+# tính cho người chênh 8 cm, chênh nhiều hơn thì mức tối đa được nới thêm đúng phần đó.
+WAIST_DROP = 8
+
+
+def waist_extra(category, body):
+    chest, waist = body.get("chest"), body.get("waist")
+    if category not in TOP_CATS or not (chest and waist):
+        return 0.0
+    return max(0.0, round(chest - waist - WAIST_DROP, 1))
+
+
+# ---------- Form dáng (mặc lên có đẹp không) ----------
+# Khác với độ vừa: số đo vòng tính độ dư theo % số đo cơ thể, "len" là số cm ống quần dài hơn chân.
 # Mỗi cặp = (đẹp đến mức này, từ mức này là luộm thuộm). Ở giữa là "hơi thùng", càng dư điểm trừ càng tăng nhanh.
 # Các ngưỡng là ước lượng ban đầu, chỉnh theo mấy chiếc quần bạn thấy đẹp / xấu.
-PHOM = {
+FORM = {
     "skinny": {"hip": (4, 8), "thigh": (6, 12), "len": (2, 6)},
-    "slim": {"hip": (5, 10), "thigh": (8, 15), "len": (2, 6)},
-    "tapered": {"hip": (6, 11), "thigh": (11, 19), "len": (2, 6)},
-    "straight": {"hip": (7, 12), "thigh": (13, 22), "len": (3, 8)},
-    "regular": {"hip": (8, 13), "thigh": (15, 24), "len": (3, 8)},
+    "slim": {"hip": (6, 11), "thigh": (8, 15), "len": (2, 6)},
+    "tapered": {"hip": (7, 12), "thigh": (11, 19), "len": (2, 6)},
+    "straight": {"hip": (8, 13), "thigh": (13, 22), "len": (3, 8)},
+    "regular": {"hip": (9, 14), "thigh": (15, 24), "len": (3, 8)},
     "bootcut": {"hip": (6, 11), "thigh": (10, 17), "len": (4, 9)},
     "flare": {"hip": (6, 11), "thigh": (10, 17), "len": (5, 10)},
     "wide": {"hip": (11, 18), "thigh": (26, 38), "len": (4, 10)},
     "baggy": {"hip": (15, 23), "thigh": (35, 50), "len": (5, 12)},
     "jogger": {"hip": (11, 18), "thigh": (20, 31), "len": (4, 9)},
 }
-PHOM_BY_CATEGORY = {          # loại đồ vốn rộng hơn quần dài thường
-    "quan_short": {"regular": {"hip": (9, 15), "thigh": (18, 29)}},
-    "jogger": {"regular": PHOM["jogger"]},
+# Áo: ngực, eo theo % (cộng thêm "layer" cm của loại áo); vai, dài thân theo cm. Dài thân ghi theo áo thun.
+FORM_TOP = {
+    "muscle": {"chest": (6, 11), "waist": (8, 17), "shoulder": (1, 3.5), "torso": (4, 8)},
+    "slim": {"chest": (8, 14), "waist": (12, 22), "shoulder": (1.5, 4), "torso": (8, 13)},
+    "regular": {"chest": (12, 19), "waist": (19, 31), "shoulder": (3, 6), "torso": (8, 13)},
+    "relaxed": {"chest": (16, 24), "waist": (23, 35), "shoulder": (4, 7), "torso": (10, 15)},
+    "boxy": {"chest": (20, 29), "waist": (28, 41), "shoulder": (6, 9), "torso": (2, 7)},
+    "oversize": {"chest": (25, 33), "waist": (34, 47), "shoulder": (9, 13), "torso": (12, 18)},
 }
-# Người thấp mặc ống rất rộng dễ bị nuốt dáng: dưới 168 cm, mỗi cm hạ ngưỡng mông / đùi 1,5%, tối đa 20%
-PHOM_SHORT = {"styles": {"wide", "baggy"}, "height": 168, "per_cm": 0.015, "max": 0.20}
-# Điểm trừ phom khi xếp hạng = PHOM_COST × mức². Chỉ dùng để chọn giữa các size mặc được (điểm lệch ≤ GOOD_SCORE)
-PHOM_COST = 2.0
-PHOM_LABEL = {"dep": "Đẹp", "bo": "Hơi bó", "hoi": "Hơi thùng", "xau": "Luộm thuộm", "na": "Chưa đủ số đo"}
+FORM_BY_CATEGORY = {          # loại đồ vốn rộng hơn quần dài thường
+    "quan_short": {"regular": {"hip": (9, 15), "thigh": (18, 29)}},
+    "jogger": {"regular": FORM["jogger"]},
+}
+# Người thấp mặc đồ rất rộng dễ bị nuốt dáng: dưới 168 cm, mỗi cm hạ ngưỡng số đo vòng 1,5%, tối đa 20%
+FORM_SHORT = {"styles": {"wide", "baggy", "oversize"}, "height": 168, "per_cm": 0.015, "max": 0.20}
+# Điểm trừ form khi xếp hạng = FORM_COST × mức². Chỉ dùng để chọn giữa các size mặc được (điểm lệch ≤ GOOD_SCORE)
+FORM_COST = 2.0
+FORM_LABEL = {"dep": "Đẹp", "bo": "Hơi bó", "hoi": "Hơi thùng", "xau": "Luộm thuộm", "na": "Chưa đủ số đo"}
 
 
-def phom_rule(category, style):
-    """Ngưỡng phom của kiểu dáng; None nếu loại đồ chưa hỗ trợ (áo, giày dép)."""
+def form_rule(category, style):
+    """Ngưỡng form của kiểu dáng; None với giày dép."""
+    if category in TOP_CATS:
+        return FORM_TOP.get(style)
     if category not in PANTS_CATS:
         return None
-    return PHOM_BY_CATEGORY.get(category, {}).get(style) or PHOM.get(style)
+    return FORM_BY_CATEGORY.get(category, {}).get(style) or FORM.get(style)
 
 
 # ---------- Nhãn kết quả ----------

@@ -2,14 +2,14 @@
 import pandas as pd
 import streamlit as st
 
-from .config import (CATEGORIES, HW_LABEL, HW_MAX, HW_MIN, HW_UNIT, KEY_ZONE, PHOM_LABEL, PREF_LABEL,
+from .config import (CATEGORIES, HW_LABEL, HW_MAX, HW_MIN, HW_UNIT, KEY_ZONE, FORM_LABEL, PREF_LABEL,
                      SHOE_CATS, SHOE_OFFSET_SCALE, STATUS_ICON, ZONE_LABEL, ALTER, alter_rule)
 from .fit import (alterations, evaluate, label_of, ref_warnings, result_label, size_label, size_order,
                   size_verdict, status_word)
 from .style import esc, fmt, render
 
 HW_STATUS = {"vua": "Trong khoảng", "chat": "Vượt khoảng", "rong": "Dưới khoảng"}
-PHOM_TONE = {"dep": "vua", "bo": "rong", "hoi": "rong", "xau": "chat", "na": "na"}     # mã màu dùng lại của độ vừa
+FORM_TONE = {"dep": "vua", "bo": "rong", "hoi": "rong", "xau": "chat", "na": "na"}     # mã màu dùng lại của độ vừa
 
 
 def size_status(r):
@@ -27,11 +27,11 @@ def _track(lo, hi, value, status):
             f'<div class="bf-marker {status}" style="left:{pct(value):.1f}%"></div></div>')
 
 
-def phom_box(p):
+def form_box(p):
     body = "".join(f"<br>{esc(x)}." for x in p["reasons"])
     tone = " warn" if p["level"] in ("hoi", "xau") else ""
     return (f'<div class="bf-note{tone}"><b>Form dáng: </b>'
-            f'<b class="s-{PHOM_TONE[p["level"]]}">{PHOM_LABEL[p["level"]]}</b>{body}</div>')
+            f'<b class="s-{FORM_TONE[p["level"]]}">{FORM_LABEL[p["level"]]}</b>{body}</div>')
 
 
 def zone_bar(zone, d):
@@ -123,15 +123,15 @@ def result_view(body, chart, category, chart_type, stretch, offset=0.0, key="rv"
     for size in order:
         r = next(x for x in res if x["size"] == size)
         s, txt = size_status(r)
-        p = r.get("phom")
-        phom = (f'<div class="bf-tile-st s-{PHOM_TONE[p["level"]]}">Form: {PHOM_LABEL[p["level"]].lower()}</div>'
+        p = r.get("form")
+        form = (f'<div class="bf-tile-st s-{FORM_TONE[p["level"]]}">Form: {FORM_LABEL[p["level"]].lower()}</div>'
                 if p and p["level"] != "na" else "")
         cls = "bf-tile best" if size == best["size"] else "bf-tile"
         tiles.append(f'<div class="{cls}"><div class="bf-tile-size">{esc(size)}</div>'
-                     f'<div class="bf-tile-st s-{s}">{txt}</div>{phom}</div>')
+                     f'<div class="bf-tile-st s-{s}">{txt}</div>{form}</div>')
     render('<div class="bf-tiles">' + "".join(tiles) + "</div>")
-    if best.get("phom"):
-        render(phom_box(best["phom"]))
+    if best.get("form"):
+        render(form_box(best["form"]))
 
     warn = ref_warnings(personal, category, style) if chart_type == "garment" else []
     if warn:
@@ -149,8 +149,8 @@ def result_view(body, chart, category, chart_type, stretch, offset=0.0, key="rv"
         rows = []
         for r in res:
             row = {"Size": r["size"], "Điểm lệch": r["score"] if r["n"] else None}
-            if any(x.get("phom") for x in res):
-                row["Form"] = PHOM_LABEL[r["phom"]["level"]] if r.get("phom") else "—"
+            if any(x.get("form") for x in res):
+                row["Form"] = FORM_LABEL[r["form"]["level"]] if r.get("form") else "—"
             for z in zones:
                 d = r["detail"].get(z)
                 row[ZONE_LABEL[z]] = f"{STATUS_ICON[d['status']]} {d['ease']:+.1f}" if d else "—"

@@ -84,7 +84,7 @@ with card("step1"):
         style = st.selectbox("Kiểu dáng", options, key=K("style"),
                              format_func=lambda s: sty_grp[s]["label"],
                              help="Kiểu dáng thay đổi khoảng độ dư được coi là vừa. Ví dụ áo oversize "
-                                  "rộng hơn người 18–32 cm ở ngực vẫn là đúng dáng.")
+                                  "rộng hơn người 14–22 cm ở ngực vẫn là đúng dáng.")
         st.caption(sty_grp[style]["desc"])
 
     with st.expander("Màu sắc", icon=":material/palette:"):
@@ -182,8 +182,7 @@ with card("step2"):
         render('<div class="bf-hint">Cột nào bảng size không có thì để trống.</div>')
 
     with tab_hw:
-        st.caption("Dạng bảng phổ biến trên Shopee: 'M: 1m63–1m70, 55–63 kg'. Chiều cao nhập cm "
-                   "(hoặc mét, vd 1.65). Bảng chỉ ghi 'đến 70 kg' thì điền ô Đến, để trống ô Từ. Có thể dùng một mình hoặc cùng bảng số đo.")
+        st.caption("Chỉ ghi 'đến 70 kg' thì điền ô Đến, để trống ô Từ. App chỉ dùng bảng này khi thiếu số đo.")
         num = lambda t, s: st.column_config.NumberColumn(t, min_value=0.0, step=s, format="%.1f")
         hw_edit = st.data_editor(
             ss[K("hwdf")], key=f"{K('hwed')}_{ss[K('ver')]}", num_rows="dynamic", hide_index=True,

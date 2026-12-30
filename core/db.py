@@ -444,6 +444,11 @@ def list_feedback(c, item_id):
                    WHERE item_id = ? ORDER BY id DESC""", (item_id,))
 
 
+def delete_feedback(c, fid):
+    with c.tx() as t:
+        t.execute("DELETE FROM feedback WHERE id = ?", (fid,))
+
+
 def brand_offset(c, brand, category):
     """
     Hiệu chỉnh theo hãng từ phản hồi, chỉ tính phần CHÊNH giữa thực tế và dự đoán của app:
